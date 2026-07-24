@@ -235,6 +235,125 @@ button:disabled {
   background: rgba(150, 101, 58, 0.10);
 }
 
+.studioTabs {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(248, 240, 228, 0.92);
+  box-shadow: var(--shadow-soft);
+}
+
+.studioTab {
+  flex: 1;
+  min-height: 42px;
+  color: var(--chocolate-soft);
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  font-weight: 500;
+}
+
+.studioTab:hover:not(:disabled) {
+  background: rgba(150, 101, 58, 0.10);
+  transform: none;
+}
+
+.studioTab.is-active {
+  color: #EFE4D4;
+  background: linear-gradient(180deg, #A06638, #8B4E28);
+  border-color: transparent;
+  box-shadow: 0 10px 20px rgba(139, 78, 40, 0.18);
+}
+
+.studioView[hidden] {
+  display: none !important;
+}
+
+.scriptSection {
+  margin-bottom: 24px;
+}
+
+.scriptBlockTitle {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--chocolate-soft);
+}
+
+.scriptResultsBlock {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(201, 176, 142, 0.65);
+}
+
+.scriptTitlesList,
+.scriptBodiesList {
+  display: grid;
+  gap: 12px;
+}
+
+.scriptCard {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-raised);
+}
+
+.scriptCard.is-selected {
+  border-color: var(--cinnamon);
+  background: var(--cream-soft);
+  box-shadow: inset 0 0 0 1px rgba(139, 78, 40, 0.35);
+}
+
+.scriptCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.scriptCardHeader strong {
+  color: var(--chocolate);
+  font-weight: 500;
+}
+
+.scriptCardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scriptCardActions .secondaryButton,
+.scriptCardActions button {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.scriptCardBody {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.65;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.scriptTitleText {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+#scriptGenError:empty {
+  display: none;
+}
+
 .studioGrid {
   display: grid;
   grid-template-columns: minmax(0, 1.12fr) minmax(340px, 0.88fr);

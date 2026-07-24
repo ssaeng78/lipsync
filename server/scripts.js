@@ -1,0 +1,141 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { config } from "./config.js";
+import { SCRIPT_SYSTEM_PROMPT } from "./scriptPrompt.js";
+
+const execFileAsync = promisify(execFile);
+
+async function resolveOpenAIKey() {
+  const fromConfig = String(config.openaiApiKey || process.env.OPENAI_API_KEY || "").trim();
+  if (fromConfig) return fromConfig;
+
+  const keychainQueries = [
+    ["find-generic-password", "-s", "OPENAI_API_KEY", "-a", "codex-runninghub", "-w"],
+    ["find-generic-password", "-s", "OPENAI_API_KEY", "-w"],
+    ["find-generic-password", "-a", "OPENAI_API_KEY", "-w"],
+  ];
+
+  for (const args of keychainQueries) {
+    try {
+      const { stdout } = await execFileAsync("security", args, { timeout: 3000 });
+      const key = String(stdout || "").trim();
+      if (key) return key;
+    } catch {
+      // continue
+    }
+  }
+  return "";
+}
+
+function extractJsonObject(text) {
+  const raw = String(text || "").trim();
+  if (!raw) throw new Error("OpenAI returned an empty response.");
+
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // strip markdown fences if present
+  }
+
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) {
+    return JSON.parse(fenced[1].trim());
+  }
+
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    return JSON.parse(raw.slice(start, end + 1));
+  }
+
+  throw new Error("OpenAI response was not valid JSON.");
+}
+
+function normalizeScriptResult(payload) {
+  const titles = Array.isArray(payload?.titles)
+    ? payload.titles.map((t) => String(t || "").trim()).filter(Boolean).slice(0, 3)
+    : [];
+  const scripts = Array.isArray(payload?.scripts)
+    ? payload.scripts.map((item, index) => {
+      if (typeof item === "string") {
+        return { style: `แบบที่ ${index + 1}`, body: item.trim() };
+      }
+      return {
+        style: String(item?.style || `แบบที่ ${index + 1}`).trim(),
+        body: String(item?.body || item?.text || item?.script || "").trim(),
+      };
+    }).filter((s) => s.body).slice(0, 3)
+    : [];
+
+  if (titles.length < 3 || scripts.length < 3) {
+    throw new Error("OpenAI did not return 3 titles and 3 scripts.");
+  }
+
+  return { titles, scripts };
+}
+
+export async function generateDharmaScripts({ text, apiKey } = {}) {
+  const sourceText = String(text || "").trim();
+  if (!sourceText) {
+    const error = new Error("text is required.");
+    error.status = 400;
+    throw error;
+  }
+
+  const key = String(apiKey || "").trim() || await resolveOpenAIKey();
+  if (!key) {
+    const error = new Error(
+      "OPENAI_API_KEY ไม่พบ — ใส่ในไฟล์ .env หรือ macOS Keychain (service OPENAI_API_KEY)"
+    );
+    error.status = 400;
+    throw error;
+  }
+
+  const model = config.openaiScriptModel;
+  const userContent = `ข้อความธรรมะต้นทาง:\n${sourceText}\n\nเขียนสคริปต์ 3 แบบ + หัวข้อเรื่อง 3 อัน ตามโครงสร้างที่กำหนด ตอบเป็น JSON เท่านั้น`;
+
+  const body = {
+    model,
+    // gpt-5.6-terra only accepts default temperature (1)
+    temperature: 1,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: SCRIPT_SYSTEM_PROMPT },
+      { role: "user", content: userContent },
+    ],
+  };
+
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+
+  const raw = await response.text();
+  let data = {};
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    data = { error: { message: raw } };
+  }
+
+  if (!response.ok) {
+    const message = data?.error?.message || raw || `OpenAI HTTP ${response.status}`;
+    const error = new Error(message);
+    error.status = response.status >= 400 && response.status < 600 ? response.status : 502;
+    throw error;
+  }
+
+  const content = data?.choices?.[0]?.message?.content;
+  const parsed = extractJsonObject(content);
+  const result = normalizeScriptResult(parsed);
+
+  return {
+    ...result,
+    model,
+    usage: data?.usage || null,
+  };
+}

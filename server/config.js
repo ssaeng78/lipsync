@@ -10,6 +10,11 @@ export const config = {
   elevenlabsApiKey: process.env.ELEVENLABS_API_KEY,
   elevenlabsVoiceId: process.env.ELEVENLABS_VOICE_ID || "MiSKw9muNFCARAc67m5w",
   openaiApiKey: process.env.OPENAI_API_KEY || "",
+  // GPT-5.6 Terra — explicit id (alias gpt-5.6 routes to Sol, not Terra)
+  openaiScriptModel:
+    process.env.OPENAI_SCRIPT_MODEL
+    || process.env.OPENAI_MODEL
+    || "gpt-5.6-terra",
   googleSheetId: process.env.GOOGLE_SHEET_ID,
   googleSheetTab: process.env.GOOGLE_SHEET_TAB || "Tasks",
   googleDriveFolderId: process.env.GOOGLE_DRIVE_FOLDER_ID,

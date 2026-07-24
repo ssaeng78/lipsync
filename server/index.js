@@ -15,6 +15,7 @@ import {
   listCoverFonts,
 } from "./covers.js";
 import { generateElevenLabsSpeech } from "./elevenlabs.js";
+import { generateDharmaScripts } from "./scripts.js";
 import { getRunningHubStatus, normalizeLongestSide, startRunningHubLipSync, uploadRunningHubFile } from "./runninghub.js";
 import { storedObjectExists, streamStoredObject } from "./storage.js";
 import fs from "node:fs";
@@ -149,6 +150,22 @@ app.post("/api/tts", async (req, res, next) => {
       audioBase64: audio.toString("base64"),
     });
   } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/scripts/generate", async (req, res, next) => {
+  try {
+    const result = await generateDharmaScripts({
+      text: req.body?.text,
+      apiKey: req.body?.apiKey,
+    });
+    res.json(result);
+  } catch (error) {
+    if (error?.status) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 });
@@ -616,6 +633,123 @@ function splitTitleLines(title) {
     .filter(Boolean);
 }
 
+/** Visual length for Thai wrapping (grapheme clusters when available). */
+function countVisualChars(text) {
+  const value = String(text || "");
+  try {
+    return [...new Intl.Segmenter("th", { granularity: "grapheme" }).segment(value)].length;
+  } catch {
+    return Array.from(value).length;
+  }
+}
+
+function sliceVisualChars(text, start, end) {
+  const value = String(text || "");
+  try {
+    const parts = [...new Intl.Segmenter("th", { granularity: "grapheme" }).segment(value)].map((s) => s.segment);
+    return parts.slice(start, end).join("");
+  } catch {
+    return Array.from(value).slice(start, end).join("");
+  }
+}
+
+/**
+ * Pack words into up to maxLines, preferring space breaks and balanced lengths.
+ */
+function packWordsIntoLines(words, maxLines, maxCharsPerLine) {
+  if (words.length === 0) return [];
+  if (maxLines <= 1 || words.length === 1) return [words.join(" ")];
+
+  if (maxLines === 2) {
+    let best = null;
+    for (let i = 1; i < words.length; i++) {
+      const left = words.slice(0, i).join(" ");
+      const right = words.slice(i).join(" ");
+      const leftLen = countVisualChars(left);
+      const rightLen = countVisualChars(right);
+      const overflow =
+        Math.max(0, leftLen - maxCharsPerLine) + Math.max(0, rightLen - maxCharsPerLine);
+      const balance = Math.abs(leftLen - rightLen);
+      const score = overflow * 1000 + balance;
+      if (!best || score < best.score) best = { score, lines: [left, right] };
+    }
+    return best ? best.lines : [words.join(" ")];
+  }
+
+  const lines = [];
+  let current = "";
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (countVisualChars(next) <= maxCharsPerLine || current.length === 0) {
+      current = next;
+      continue;
+    }
+    lines.push(current);
+    current = word;
+    if (lines.length >= maxLines - 1) {
+      const rest = [current, ...words.slice(words.indexOf(word) + 1)].join(" ");
+      lines.push(rest);
+      return lines.slice(0, maxLines);
+    }
+  }
+  if (current) lines.push(current);
+  return lines.slice(0, maxLines);
+}
+
+function splitGraphemesIntoLines(text, maxLines, maxCharsPerLine) {
+  const total = countVisualChars(text);
+  if (total <= maxCharsPerLine || maxLines <= 1) return [text];
+
+  const lineCount = Math.min(maxLines, Math.max(2, Math.ceil(total / maxCharsPerLine)));
+  const base = Math.ceil(total / lineCount);
+  const lines = [];
+  let offset = 0;
+  for (let i = 0; i < lineCount; i++) {
+    const remaining = lineCount - i;
+    const take = i === lineCount - 1 ? total - offset : Math.min(base, total - offset - (remaining - 1));
+    lines.push(sliceVisualChars(text, offset, offset + take));
+    offset += take;
+  }
+  return lines.filter(Boolean);
+}
+
+function wrapSingleTitleLine(text, { maxLines = 2, maxCharsPerLine = 18 } = {}) {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return [];
+  if (countVisualChars(trimmed) <= maxCharsPerLine || maxLines <= 1) return [trimmed];
+
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return packWordsIntoLines(words, maxLines, maxCharsPerLine);
+  }
+  return splitGraphemesIntoLines(trimmed, maxLines, maxCharsPerLine);
+}
+
+/**
+ * Auto-wrap title for the yellow highlight plaque.
+ * Explicit Enter newlines are kept (capped); long single lines become ~2 lines.
+ */
+function wrapTitleForHighlight(title, { maxLines = 2, maxCharsPerLine = 18 } = {}) {
+  const explicit = splitTitleLines(title);
+  if (explicit.length === 0) return [];
+
+  if (explicit.length > 1) {
+    const lineBudget = Math.min(Math.max(maxLines, explicit.length), 3);
+    const out = [];
+    for (const line of explicit) {
+      if (out.length >= lineBudget) break;
+      const parts = wrapSingleTitleLine(line, {
+        maxLines: lineBudget - out.length,
+        maxCharsPerLine,
+      });
+      out.push(...parts);
+    }
+    return out.slice(0, lineBudget);
+  }
+
+  return wrapSingleTitleLine(explicit[0], { maxLines, maxCharsPerLine });
+}
+
 function getBrandFontPath(fontFilePath) {
   const brandFontCandidates = [
     path.join(__dirname, "..", "fonts", "GoogleSans-Variable.ttf"),
@@ -649,24 +783,58 @@ function escapeXml(value) {
 }
 
 /**
- * Pre-render one title line as a yellow-box PNG.
+ * Pre-render title as ONE large yellow plaque (rounded rect) with wrapped lines inside.
  * Sharp/librsvg applies OpenType shaping so Thai upper vowels + tone marks do not collide
  * (FFmpeg drawtext/libfreetype on this host cannot).
  */
-async function renderTitleHighlightPng({
-  text,
+async function renderTitleHighlightBlockPng({
+  lines,
   fontPath,
   fontSize,
   textColorRgb,
   boxColor = { r: 247, g: 215, b: 72, alpha: 1 },
   paddingX,
   paddingY,
+  lineGap,
+  maxWidth = null,
+  borderRadius = null,
 }) {
+  const cleanLines = (Array.isArray(lines) ? lines : [lines])
+    .map((line) => String(line || "").trim())
+    .filter(Boolean);
+  if (cleanLines.length === 0) {
+    throw new Error("title lines required for highlight plaque");
+  }
+
   const fontUrl = String(fontPath).replace(/\\/g, "/");
-  const canvasW = Math.max(96, Math.ceil(fontSize * Math.max(6, String(text).length * 1.35)));
-  const canvasH = Math.ceil(fontSize * 2.6);
-  const baselineY = Math.round(fontSize * 1.65);
-  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+  const padX = Math.max(10, Math.round(paddingX));
+  const padY = Math.max(12, Math.round(paddingY));
+  const gap = Math.max(2, Math.round(lineGap ?? fontSize * 0.28));
+  const fill = `rgb(${boxColor.r},${boxColor.g},${boxColor.b})`;
+
+  async function renderAtSize(size) {
+    const lineHeight = Math.round(size * 1.38);
+    const longest = Math.max(...cleanLines.map((line) => countVisualChars(line)));
+    const canvasW = Math.max(96, Math.ceil(size * Math.max(6, longest * 1.4)) + padX * 2);
+    const canvasH = padY * 2 + cleanLines.length * lineHeight + Math.max(0, cleanLines.length - 1) * gap;
+    const firstBaseline = padY + Math.round(size * 1.05);
+
+    const textNodes = cleanLines
+      .map((line, index) => {
+        const y = firstBaseline + index * (lineHeight + gap);
+        return `<text
+    x="${padX}"
+    y="${y}"
+    font-family="TitleThai"
+    font-size="${size}"
+    font-weight="400"
+    fill="${textColorRgb}"
+  >${escapeXml(line)}</text>`;
+      })
+      .join("\n  ");
+
+    // Pass 1: text only → trim to true ink bounds (Thai shaping).
+    const measureSvg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${canvasW}" height="${canvasH}">
   <defs>
     <style>
@@ -678,38 +846,40 @@ async function renderTitleHighlightPng({
       }
     </style>
   </defs>
-  <text
-    x="12"
-    y="${baselineY}"
-    font-family="TitleThai"
-    font-size="${fontSize}"
-    font-weight="400"
-    fill="${textColorRgb}"
-  >${escapeXml(text)}</text>
+  ${textNodes}
 </svg>`;
 
-  const trimmed = await sharp(Buffer.from(svg))
-    .ensureAlpha()
-    .trim({ threshold: 1 })
-    .png()
-    .toBuffer({ resolveWithObject: true });
+    const trimmed = await sharp(Buffer.from(measureSvg))
+      .ensureAlpha()
+      .trim({ threshold: 1 })
+      .png()
+      .toBuffer({ resolveWithObject: true });
 
-  const padX = Math.max(4, Math.round(paddingX));
-  const padY = Math.max(6, Math.round(paddingY));
-  const width = trimmed.info.width + padX * 2;
-  const height = trimmed.info.height + padY * 2;
+    const width = trimmed.info.width + padX * 2;
+    const height = trimmed.info.height + padY * 2;
+    const radius = Math.max(6, Math.round(borderRadius ?? Math.min(size * 0.28, Math.min(width, height) * 0.12)));
 
-  return sharp({
-    create: {
-      width,
-      height,
-      channels: 4,
-      background: boxColor,
-    },
-  })
-    .composite([{ input: trimmed.data, left: padX, top: padY }])
-    .png()
-    .toBuffer({ resolveWithObject: true });
+    const plaqueSvg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+  <rect width="${width}" height="${height}" rx="${radius}" ry="${radius}" fill="${fill}"/>
+</svg>`;
+
+    return sharp(Buffer.from(plaqueSvg))
+      .composite([{ input: trimmed.data, left: padX, top: padY }])
+      .png()
+      .toBuffer({ resolveWithObject: true });
+  }
+
+  let size = Math.max(14, Math.round(fontSize));
+  let rendered = await renderAtSize(size);
+  if (maxWidth && Number.isFinite(maxWidth) && maxWidth > 40) {
+    for (let attempt = 0; attempt < 8 && rendered.info.width > maxWidth; attempt++) {
+      size = Math.max(14, Math.round(size * 0.9));
+      rendered = await renderAtSize(size);
+      if (size <= 14) break;
+    }
+  }
+  return rendered;
 }
 
 function computeInstituteWindow(duration) {
@@ -731,45 +901,6 @@ function computeInstituteWindow(duration) {
 
   const fade = Math.min(fadeSec, Math.max(0.5, (end - start) / 4));
   return { start, end, fade };
-}
-
-/** Adaptive zoom window: ideal 15–30s; shorter clips zoom near the end. */
-function computeZoomWindow(duration) {
-  const idealStart = 15;
-  const idealEnd = 30;
-  if (!(duration > 0.25)) return null;
-
-  if (duration > idealEnd) {
-    return { start: idealStart, end: idealEnd };
-  }
-  if (duration > idealStart) {
-    return { start: idealStart, end: duration };
-  }
-
-  // duration ≤ 15: zoom over the last third (at least ~0.5s), from mid→end on very short clips
-  const span = Math.min(duration, Math.max(0.5, duration / 3));
-  const start = Math.max(0, duration - span);
-  return { start, end: duration };
-}
-
-function parseFpsFromFfmpegInfo(stderrOutput, fallback = 25) {
-  let fps = fallback;
-  const fpsFractionMatch = String(stderrOutput || "").match(/,\s*(\d+)\/(\d+)\s*fps/i);
-  if (fpsFractionMatch) {
-    const num = parseInt(fpsFractionMatch[1], 10);
-    const den = parseInt(fpsFractionMatch[2], 10);
-    if (num > 0 && den > 0) fps = num / den;
-  } else {
-    const fpsMatch = String(stderrOutput || "").match(/,\s*(\d+(?:\.\d+)?)\s*fps/i)
-      || String(stderrOutput || "").match(/(\d+(?:\.\d+)?)\s*fps/i);
-    if (fpsMatch) {
-      fps = parseFloat(fpsMatch[1]) || fps;
-    } else {
-      const tbrMatch = String(stderrOutput || "").match(/,\s*(\d+(?:\.\d+)?)\s*tbr/i);
-      if (tbrMatch) fps = parseFloat(tbrMatch[1]) || fps;
-    }
-  }
-  return Math.max(1, Math.round(fps * 100) / 100);
 }
 
 function buildFadeAlpha(startSec, endSec, fadeSec) {
@@ -942,33 +1073,42 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
     const BRAND_END = 20;
 
     if (includeTitle && titleLines.length > 0) {
-      // Sharp/SVG OpenType shaping + yellow box PNGs (drawtext cannot stack Thai marks correctly).
+      // Sharp/SVG OpenType shaping + one large yellow plaque (drawtext cannot stack Thai marks correctly).
       const titleFontSource = getTitleFontPath(fontFilePath);
       const titleFontSize = brandFontSize;
-      const titleBoxBorder = Math.max(6, Math.round(8 * scale));
-      const titleBoxGap = Math.max(2, Math.round(3 * scale));
-      let titleYCursor = overlayY0Px;
+      const titlePadX = Math.max(14, Math.round(20 * scale));
+      const titlePadY = Math.max(12, Math.round(16 * scale));
+      const titleLineGap = Math.max(4, Math.round(6 * scale));
+      const rightMargin = Math.round(width * 0.11);
+      const maxBoxWidth = Math.max(120, width - overlayXPx - rightMargin);
+      const maxCharsPerLine = Math.max(
+        10,
+        Math.floor((maxBoxWidth - titlePadX * 2) / Math.max(12, titleFontSize * 0.92))
+      );
+      const wrappedTitleLines = wrapTitleForHighlight(titleRaw, {
+        maxLines: 2,
+        maxCharsPerLine,
+      });
 
-      for (let lineIndex = 0; lineIndex < titleLines.length; lineIndex++) {
-        const rendered = await renderTitleHighlightPng({
-          text: titleLines[lineIndex],
-          fontPath: titleFontSource,
-          fontSize: titleFontSize,
-          textColorRgb: titleColorRgb,
-          paddingX: titleBoxBorder,
-          paddingY: titleBoxBorder,
-        });
-        const titlePngPath = path.join("/tmp", `title-${id}-${lineIndex}.png`);
-        await fs.promises.writeFile(titlePngPath, rendered.data);
-        textFilesToCleanup.push(titlePngPath);
+      const rendered = await renderTitleHighlightBlockPng({
+        lines: wrappedTitleLines,
+        fontPath: titleFontSource,
+        fontSize: titleFontSize,
+        textColorRgb: titleColorRgb,
+        paddingX: titlePadX,
+        paddingY: titlePadY,
+        lineGap: titleLineGap,
+        maxWidth: maxBoxWidth,
+      });
+      const titlePngPath = path.join("/tmp", `title-${id}.png`);
+      await fs.promises.writeFile(titlePngPath, rendered.data);
+      textFilesToCleanup.push(titlePngPath);
 
-        titleOverlayInputs.push({
-          path: titlePngPath,
-          x: overlayXPx,
-          y: titleYCursor,
-        });
-        titleYCursor += rendered.info.height + titleBoxGap;
-      }
+      titleOverlayInputs.push({
+        path: titlePngPath,
+        x: overlayXPx,
+        y: overlayY0Px,
+      });
     }
 
     if (includeSubtitle && text) {
@@ -1040,25 +1180,18 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
       return;
     }
 
-    // Zoom underlying video first (center), then burn text so overlays stay fixed on screen.
-    // Note: FFmpeg crop w/h is evaluated once at init, so animated zoom must use zoompan (frame-based).
+    // Static center zoom on background only, then burn text so overlays stay fixed on screen.
     const filterSegments = [];
     let currentLabel = "0:v";
-    const zoomWindow = includeZoom && zoomPercent > 100 ? computeZoomWindow(duration) : null;
-    if (zoomWindow) {
-      const fps = parseFpsFromFfmpegInfo(stderrOutputForInfo, 25);
+    if (includeZoom && zoomPercent > 100) {
       const zoomTarget = zoomPercent / 100;
-      const zoomExtra = zoomTarget - 1;
-      const startFrame = Math.max(0, Math.floor(zoomWindow.start * fps));
-      const endFrame = Math.max(startFrame + 1, Math.ceil(zoomWindow.end * fps));
-      const spanFrames = Math.max(1, endFrame - startFrame);
-      const step = zoomExtra / spanFrames;
-      // Gradual zoom-in from 1.0 → target over the adaptive window, then hold.
-      const zExpr = `if(lt(on\\,${startFrame})\\,1\\,if(lt(on\\,${endFrame})\\,1+(on-${startFrame})*${step.toFixed(8)}\\,${zoomTarget.toFixed(6)}))`;
       const outW = Math.max(2, Math.floor(width / 2) * 2);
       const outH = Math.max(2, Math.floor(height / 2) * 2);
+      // Scale up by fixed factor, then center-crop back to frame size (no gradual zoompan).
+      const scaleW = Math.max(outW, Math.floor((outW * zoomTarget) / 2) * 2);
+      const scaleH = Math.max(outH, Math.floor((outH * zoomTarget) / 2) * 2);
       filterSegments.push(
-        `[${currentLabel}]zoompan=z='${zExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${outW}x${outH}:fps=${fps}[zoomed]`
+        `[${currentLabel}]scale=${scaleW}:${scaleH},crop=${outW}:${outH}[zoomed]`
       );
       currentLabel = "zoomed";
     }

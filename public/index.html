@@ -45,6 +45,17 @@
         </div>
       </section>
 
+      <nav class="studioTabs" role="tablist" aria-label="หน้าหลัก">
+        <button type="button" class="studioTab is-active" role="tab" aria-selected="true" data-view="lipsync" id="tabLipsync">
+          Lipsync
+        </button>
+        <button type="button" class="studioTab" role="tab" aria-selected="false" data-view="scripts" id="tabScripts">
+          เขียนสคริปต์
+        </button>
+      </nav>
+
+      <div id="viewLipsync" class="studioView is-active" role="tabpanel" aria-labelledby="tabLipsync">
+
       <section class="studioGrid">
         <article class="stepPanel mainStep">
           <div class="stepHeader">
@@ -175,7 +186,7 @@
                 </select>
               </label>
             </div>
-            <p class="burnHint">ขนาด/ตำแหน่งเดียวกับข้อความเณรน้อย..ร้อยธรรม (ซ้ายบน ~11%) · พื้นเหลืองแยกตามบรรทัดจาก Enter · ตัวอักษรดำ น้ำหนักปกติ ไม่หนา · ระยะบรรทัดกระชับ — วินาที 2–10</p>
+            <p class="burnHint">ขนาด/ตำแหน่งเดียวกับข้อความเณรน้อย..ร้อยธรรม (ซ้ายบน ~11%) · พื้นเหลืองก้อนใหญ่ก้อนเดียว ข้อความตัด ~2 บรรทัดอัตโนมัติ (หรือตาม Enter) · ตัวอักษรดำ น้ำหนักปกติ ไม่หนา — วินาที 2–10</p>
           </div>
 
           <hr class="burnDivider" />
@@ -258,7 +269,7 @@
                 <input id="zoomPercent" type="number" min="100" max="300" step="1" value="125" />
               </label>
             </div>
-            <p class="burnHint" id="zoomHint">ซูมวิดีโอพื้นหลังแบบค่อยเป็นค่อยไปจาก 100% → เปอร์เซ็นต์ที่ตั้ง (ค่าเริ่มต้น 125%) ตรงกลางจอ — คลิปยาว: วินาที 15–30 · คลิป 15–30 วิ: จากวินาที 15 ถึงจบ · คลิปสั้นกว่า 15 วิ: ช่วงท้ายคลิป — ข้อความ Title/Brand/Institute/Subtitle อยู่ตำแหน่งเดิมบนจอ (ซูมเฉพาะพื้นหลัง)</p>
+            <p class="burnHint" id="zoomHint">ซูมวิดีโอพื้นหลังแบบคงที่ (ภาพนิ่งซูม) ที่เปอร์เซ็นต์ที่ตั้ง (ค่าเริ่มต้น 125%) ตรงกลางจอตลอดทั้งคลิป — ไม่มีการซูมค่อยเป็นค่อยไป — ข้อความ Title/Brand/Institute/Subtitle อยู่ตำแหน่งเดิมบนจอ (ซูมเฉพาะพื้นหลัง)</p>
           </div>
 
           <div class="gridTwo subtitleActions">
@@ -400,6 +411,42 @@
           <div class="empty">ยังไม่มีประวัติการทำงาน</div>
         </section>
       </section>
+      </div>
+
+      <div id="viewScripts" class="studioView" role="tabpanel" aria-labelledby="tabScripts" hidden>
+        <section class="scriptSection">
+          <article class="stepPanel scriptPanel">
+            <div class="stepHeader">
+              <span class="stepNumber">✦</span>
+              <div>
+                <p class="stepKicker">Dharma script writer</p>
+                <h2>เขียนสคริปต์คลิปสั้น</h2>
+              </div>
+            </div>
+            <p class="burnHint">วางข้อความธรรมะ แล้วกดสร้าง — ได้สคริปต์ 3 แบบ + หัวข้อเรื่อง 3 อัน (OpenAI GPT-5.6 Terra · ยาวประมาณ 50–65 วินาที)</p>
+            <label>
+              <span>ข้อความธรรมะ</span>
+              <textarea id="scriptSourceText" rows="10" placeholder="วางข้อความธรรมะที่ต้องการให้เณรพูด เช่น ข้อคิดจากหลวงพ่อ หรือเนื้อหาจากหนังสือ..."></textarea>
+            </label>
+            <div class="gridTwo subtitleActions">
+              <button id="generateScriptsButton" type="button">สร้างสคริปต์ 3 แบบ</button>
+              <button id="useScriptInLipsyncButton" class="secondaryButton" type="button" disabled>ส่งสคริปต์ที่เลือกไป Lipsync</button>
+            </div>
+            <p class="result" id="scriptGenStatus"></p>
+            <p class="error" id="scriptGenError"></p>
+
+            <div id="scriptTitlesWrap" class="scriptResultsBlock" hidden>
+              <h3 class="scriptBlockTitle">หัวข้อเรื่อง (3 อัน)</h3>
+              <div id="scriptTitlesList" class="scriptTitlesList"></div>
+            </div>
+
+            <div id="scriptBodiesWrap" class="scriptResultsBlock" hidden>
+              <h3 class="scriptBlockTitle">สคริปต์ (3 แบบ)</h3>
+              <div id="scriptBodiesList" class="scriptBodiesList"></div>
+            </div>
+          </article>
+        </section>
+      </div>
     </main>
     <script src="./app.js"></script>
   </body>

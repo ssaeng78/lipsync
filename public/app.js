@@ -70,6 +70,192 @@ const coverDownloadLink = document.querySelector("#coverDownloadLink");
 const coverEngineHint = document.querySelector("#coverEngineHint");
 const coverResult = document.querySelector("#coverResult");
 
+const tabLipsync = document.querySelector("#tabLipsync");
+const tabScripts = document.querySelector("#tabScripts");
+const viewLipsync = document.querySelector("#viewLipsync");
+const viewScripts = document.querySelector("#viewScripts");
+const scriptSourceText = document.querySelector("#scriptSourceText");
+const generateScriptsButton = document.querySelector("#generateScriptsButton");
+const useScriptInLipsyncButton = document.querySelector("#useScriptInLipsyncButton");
+const scriptGenStatus = document.querySelector("#scriptGenStatus");
+const scriptGenError = document.querySelector("#scriptGenError");
+const scriptTitlesWrap = document.querySelector("#scriptTitlesWrap");
+const scriptTitlesList = document.querySelector("#scriptTitlesList");
+const scriptBodiesWrap = document.querySelector("#scriptBodiesWrap");
+const scriptBodiesList = document.querySelector("#scriptBodiesList");
+
+let selectedScriptBody = "";
+
+function switchStudioView(viewName) {
+  const isScripts = viewName === "scripts";
+  tabLipsync?.classList.toggle("is-active", !isScripts);
+  tabScripts?.classList.toggle("is-active", isScripts);
+  tabLipsync?.setAttribute("aria-selected", String(!isScripts));
+  tabScripts?.setAttribute("aria-selected", String(isScripts));
+  if (viewLipsync) {
+    viewLipsync.hidden = isScripts;
+    viewLipsync.classList.toggle("is-active", !isScripts);
+  }
+  if (viewScripts) {
+    viewScripts.hidden = !isScripts;
+    viewScripts.classList.toggle("is-active", isScripts);
+  }
+}
+
+tabLipsync?.addEventListener("click", () => switchStudioView("lipsync"));
+tabScripts?.addEventListener("click", () => switchStudioView("scripts"));
+
+async function copyText(value) {
+  const text = String(value || "");
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+}
+
+function renderScriptResults({ titles = [], scripts = [] } = {}) {
+  scriptTitlesList.innerHTML = "";
+  scriptBodiesList.innerHTML = "";
+  selectedScriptBody = "";
+  useScriptInLipsyncButton.disabled = true;
+
+  titles.forEach((title, index) => {
+    const card = document.createElement("div");
+    card.className = "scriptCard";
+    card.setAttribute("role", "button");
+    card.tabIndex = 0;
+    card.innerHTML = `
+      <div class="scriptCardHeader">
+        <strong>หัวข้อ ${index + 1}</strong>
+        <div class="scriptCardActions">
+          <button type="button" class="secondaryButton" data-copy>คัดลอก</button>
+          <button type="button" class="secondaryButton" data-use-title>ใช้เป็นชื่อเรื่อง</button>
+        </div>
+      </div>
+      <p class="scriptTitleText"></p>
+    `;
+    card.querySelector(".scriptTitleText").textContent = title;
+
+    const selectTitleCard = () => {
+      scriptTitlesList.querySelectorAll(".scriptCard").forEach((el) => el.classList.remove("is-selected"));
+      card.classList.add("is-selected");
+    };
+
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("button")) return;
+      selectTitleCard();
+      scriptGenStatus.textContent = `เลือกหัวข้อ ${index + 1} แล้ว`;
+      scriptGenStatus.className = "result";
+    });
+    card.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      if (event.target !== card) return;
+      event.preventDefault();
+      selectTitleCard();
+      scriptGenStatus.textContent = `เลือกหัวข้อ ${index + 1} แล้ว`;
+      scriptGenStatus.className = "result";
+    });
+    card.querySelector("[data-copy]").addEventListener("click", async () => {
+      await copyText(title);
+      scriptGenStatus.textContent = `คัดลอกหัวข้อ ${index + 1} แล้ว`;
+      scriptGenStatus.className = "result";
+    });
+    card.querySelector("[data-use-title]").addEventListener("click", () => {
+      selectTitleCard();
+      if (subtitleTitle) subtitleTitle.value = title;
+      if (coverTitle) coverTitle.value = title;
+      if (taskTitleInput) taskTitleInput.value = title.replace(/\n+/g, " ").trim();
+      scriptGenStatus.textContent = `ใช้หัวข้อ ${index + 1} เป็นชื่อเรื่องแล้ว (ขั้นตอน 3–5)`;
+      scriptGenStatus.className = "result";
+    });
+    scriptTitlesList.append(card);
+  });
+
+  scripts.forEach((item, index) => {
+    const body = typeof item === "string" ? item : (item.body || "");
+    const style = typeof item === "string" ? `แบบที่ ${index + 1}` : (item.style || `แบบที่ ${index + 1}`);
+    const card = document.createElement("div");
+    card.className = "scriptCard";
+    card.innerHTML = `
+      <div class="scriptCardHeader">
+        <strong></strong>
+        <div class="scriptCardActions">
+          <button type="button" class="secondaryButton" data-select>เลือก</button>
+          <button type="button" class="secondaryButton" data-copy>คัดลอก</button>
+        </div>
+      </div>
+      <p class="scriptCardBody"></p>
+    `;
+    card.querySelector("strong").textContent = style;
+    card.querySelector(".scriptCardBody").textContent = body;
+    card.querySelector("[data-copy]").addEventListener("click", async () => {
+      await copyText(body);
+      scriptGenStatus.textContent = `คัดลอกสคริปต์ ${index + 1} แล้ว`;
+      scriptGenStatus.className = "result";
+    });
+    card.querySelector("[data-select]").addEventListener("click", () => {
+      selectedScriptBody = body;
+      scriptBodiesList.querySelectorAll(".scriptCard").forEach((el) => el.classList.remove("is-selected"));
+      card.classList.add("is-selected");
+      useScriptInLipsyncButton.disabled = !selectedScriptBody;
+      scriptGenStatus.textContent = `เลือกสคริปต์ ${index + 1} แล้ว — กดส่งไป Lipsync ได้`;
+      scriptGenStatus.className = "result";
+    });
+    scriptBodiesList.append(card);
+  });
+
+  scriptTitlesWrap.hidden = titles.length === 0;
+  scriptBodiesWrap.hidden = scripts.length === 0;
+}
+
+generateScriptsButton?.addEventListener("click", async () => {
+  const text = scriptSourceText.value.trim();
+  scriptGenError.textContent = "";
+  scriptGenStatus.textContent = "";
+  scriptGenStatus.className = "result";
+
+  if (!text) {
+    scriptGenError.textContent = "กรุณาใส่ข้อความธรรมะก่อน";
+    return;
+  }
+
+  setBusy(generateScriptsButton, true, "กำลังสร้าง...");
+  try {
+    const data = await request("/api/scripts/generate", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+    renderScriptResults(data);
+    const modelLabel = data.model ? ` · ${data.model}` : "";
+    scriptGenStatus.textContent = `สร้างสคริปต์สำเร็จ${modelLabel}`;
+  } catch (error) {
+    scriptGenError.textContent = error.message || "สร้างสคริปต์ไม่สำเร็จ";
+    scriptTitlesWrap.hidden = true;
+    scriptBodiesWrap.hidden = true;
+  } finally {
+    setBusy(generateScriptsButton, false, "สร้างสคริปต์ 3 แบบ");
+  }
+});
+
+useScriptInLipsyncButton?.addEventListener("click", () => {
+  if (!selectedScriptBody) return;
+  scriptText.value = selectedScriptBody;
+  switchStudioView("lipsync");
+  scriptGenStatus.textContent = "ส่งสคริปต์ไปขั้นตอนที่ 1 แล้ว";
+  scriptGenStatus.className = "result";
+  scriptText.scrollIntoView({ behavior: "smooth", block: "center" });
+});
+
 function syncBurnOptionFields() {
   const wantTitle = includeTitle.checked;
   const wantSubtitle = includeSubtitle.checked;
