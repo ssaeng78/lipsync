@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.local
+.DS_Store
+outputs/
+!outputs/local-tasks/
+!outputs/local-tasks/.gitkeep
+*.zip
+*.log
+

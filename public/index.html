@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RunningHub Auto Lipsync</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="topbar">
+        <div class="heroText">
+          <p class="eyebrow">Auto Lipsync Studio</p>
+        </div>
+        <figure class="heroMedia">
+          <img src="./assets/novice-lotus.jpeg" alt="ภาพตัวอย่างงาน lipsync" />
+        </figure>
+        <button class="iconButton" id="refreshButton" title="Refresh" aria-label="Refresh">↻</button>
+      </section>
+
+      <section class="commandCenter">
+        <div class="apiBar">
+          <label>
+            <span>Cloud Run API URL</span>
+            <input id="apiBaseUrl" placeholder="https://your-service.run.app" />
+          </label>
+          <label>
+            <span>Scheduler secret</span>
+            <input id="schedulerSecret" type="password" placeholder="ใส่ถ้าตั้ง SCHEDULER_SECRET" />
+          </label>
+          <button id="saveApiButton">ใช้ API นี้</button>
+          <p class="saveHint">มีค่า Cloud Run เริ่มต้นให้แล้ว API keys เว้นว่างได้ถ้าใช้ secrets บน Cloud Run</p>
+        </div>
+
+        <div class="quickLinks">
+          <a class="driveLink" href="https://console.cloud.google.com/storage/browser/lipsync-project-videos/runninghub?project=gen-lang-client-0650339801" target="_blank" rel="noreferrer">
+            เปิด Cloud Storage
+          </a>
+          <a class="driveLink secondary" href="https://docs.google.com/spreadsheets/d/1nQunqky-OUTWMg5Hj2KCgzIZUbmfWSNQx9mEIRF17ic/edit" target="_blank" rel="noreferrer">
+            เปิด Google Sheet
+          </a>
+          <a class="driveLink secondary" href="https://www.runninghub.ai/call-api/bill-task?tab=detail" target="_blank" rel="noreferrer">
+            เปิด RunningHub bill-task
+          </a>
+        </div>
+      </section>
+
+      <section class="studioGrid">
+        <article class="stepPanel mainStep">
+          <div class="stepHeader">
+            <span class="stepNumber">1</span>
+            <div>
+              <p class="stepKicker">Script to speech</p>
+              <h2>สร้างเสียง ElevenLabs</h2>
+            </div>
+          </div>
+          <label>
+            <span>ข้อความ</span>
+            <textarea id="scriptText" rows="7" placeholder="ใส่ข้อความภาษาไทยที่ต้องการให้พูด"></textarea>
+          </label>
+          <div class="gridTwo">
+            <label>
+              <span>ElevenLabs API</span>
+              <input id="elevenApiKey" type="password" placeholder="xi-api-key" />
+            </label>
+            <label>
+              <span>Voice ID</span>
+              <input id="voiceId" placeholder="MiSKw9muNFCARAc67m5w" />
+            </label>
+          </div>
+          <label>
+            <span>Model</span>
+            <input value="eleven_v3 enhance" disabled />
+          </label>
+          <button id="generateButton">สร้างเสียง</button>
+        </article>
+
+        <div class="sideStack">
+          <article class="stepPanel listenPanel">
+            <div class="stepHeader">
+              <span class="stepNumber">2</span>
+              <div>
+                <p class="stepKicker">Review audio</p>
+                <h2>ฟังเสียงก่อนส่ง</h2>
+              </div>
+            </div>
+            <audio id="audioPlayer" controls></audio>
+            <p class="hint" id="audioHint">ยังไม่มีไฟล์เสียง</p>
+          </article>
+
+          <article class="stepPanel">
+            <div class="stepHeader">
+              <span class="stepNumber">3</span>
+              <div>
+                <p class="stepKicker">Create video</p>
+                <h2>ส่งรูปและเสียงไปทำ lipsync</h2>
+              </div>
+            </div>
+            <label>
+              <span>รูปต้นแบบ</span>
+              <input id="imageFile" type="file" accept="image/png,image/jpeg,image/webp" />
+            </label>
+            <div class="gridTwo">
+            <label>
+              <span>RunningHub API</span>
+              <input id="runninghubApiKey" type="password" placeholder="RunningHub API key" />
+            </label>
+            <label>
+              <span>App ID</span>
+              <input id="appId" placeholder="1958603650090299393" />
+            </label>
+          </div>
+          <div class="gridTwo">
+            <label>
+              <span>ชื่องาน</span>
+              <input id="taskTitle" placeholder="เช่น แสงสว่าง-ดวงนิมิตยังไม่ใช่วิปัสสนา" />
+            </label>
+            <label>
+              <span>ความละเอียด (ด้านยาวสุด)</span>
+              <select id="longestSide">
+                <option value="832">832 (~480×832)</option>
+                <option value="1080">1080 (~608×1080)</option>
+                <option value="1280" selected>1280 (≈720×1280 แนวตั้ง)</option>
+                <option value="1920">1920 (≈1080×1920 แนวตั้ง)</option>
+              </select>
+            </label>
+          </div>
+          <button id="startLipsyncButton" disabled>ส่งเข้า RunningHub</button>
+          <div id="runningHubBanner" class="runningHubBanner" hidden>
+            <span class="runningHubPulse" aria-hidden="true"></span>
+            <div>
+              <strong id="runningHubBannerText">RunningHub รับงานแล้ว กำลังทำงานอยู่</strong>
+              <p id="runningHubBannerMeta"></p>
+            </div>
+            <a id="runningHubBannerLink" href="https://www.runninghub.ai/call-api/bill-task?tab=detail" target="_blank" rel="noreferrer">เปิด bill-task</a>
+          </div>
+          <p class="result" id="taskResult"></p>
+          </article>
+        </div>
+      </section>
+
+      <section class="subtitleSection">
+        <article class="stepPanel">
+          <div class="stepHeader">
+            <span class="stepNumber">4</span>
+            <div>
+              <p class="stepKicker">Title and/or subtitles</p>
+              <h2>ใส่ ชื่อเรื่องต้นคลิป และ ซับไตเติล (ด้วย FFmpeg)</h2>
+            </div>
+          </div>
+          <label>
+            <span>ไฟล์วิดีโอ (MP4) จาก RunningHub</span>
+            <input id="subtitleVideoFile" type="file" accept="video/mp4" />
+          </label>
+
+          <div class="burnBlock">
+            <div class="burnOptionRow">
+              <label class="burnCheck">
+                <input id="includeTitle" type="checkbox" checked />
+                <span>ใส่ชื่อเรื่อง (Title)</span>
+              </label>
+              <label class="burnFieldGrow" id="titleFieldWrap">
+                <span>ชื่อเรื่อง - ตำแหน่งเดียวกับเณรน้อย..ร้อยธรรม · เฟดวิที่ 2–10</span>
+                <textarea id="subtitleTitle" rows="2" placeholder="เช่น อย่ารอให้แก่&#10;แล้วค่อยเข้าวัด"></textarea>
+              </label>
+              <label id="titleColorWrap">
+                <span>สีตัวอักษร Title</span>
+                <select id="titleColor">
+                  <option value="&H00000000" selected>ดำ (บนพื้นเหลืองไฮไลต์)</option>
+                  <option value="&H00222222">เทาเข้ม (Dark gray)</option>
+                  <option value="&H00FFFFFF">ขาว (White)</option>
+                  <option value="&H0000FFFF">เหลือง (Yellow)</option>
+                  <option value="&H005AA8D2">ทอง (Gold)</option>
+                  <option value="&H007FA143">เขียว (Green)</option>
+                </select>
+              </label>
+            </div>
+            <p class="burnHint">ขนาด/ตำแหน่งเดียวกับข้อความเณรน้อย..ร้อยธรรม (ซ้ายบน ~11%) · พื้นเหลืองแยกตามบรรทัดจาก Enter · ตัวอักษรดำ น้ำหนักปกติ ไม่หนา · ระยะบรรทัดกระชับ — วินาที 2–10</p>
+          </div>
+
+          <hr class="burnDivider" />
+
+          <div class="burnBlock">
+            <div class="burnOptionRow burnBrandRow">
+              <label class="burnCheck">
+                <input id="includeBrandText" type="checkbox" />
+                <span>ใส่ข้อความเณรน้อย..ร้อยธรรม (วินาที 12–20)</span>
+              </label>
+              <p class="burnHint">ข้อความขาว เกือบชิดซ้าย ชิดด้านบน (~11%) ไม่มีขอบ แสดงเฉพาะวินาทีที่ 12–20 (Google Sans)</p>
+            </div>
+          </div>
+
+          <div class="burnBlock">
+            <div class="burnOptionRow burnBrandRow">
+              <label class="burnCheck">
+                <input id="includeInstituteText" type="checkbox" />
+                <span>ใส่ข้อความสถาบันวิปัสสนาวิชาลัย / วัดมเหยงคณ์ (วินาที 22–35)</span>
+              </label>
+              <label class="burnFieldGrow" id="instituteFieldWrap">
+                <span>ข้อความสถาบัน (กด Enter ขึ้นบรรทัดใหม่)</span>
+                <textarea id="instituteText" rows="2">สถาบันวิปัสสนาวิชาลัย
+วัดมเหยงคณ์</textarea>
+              </label>
+            </div>
+            <p class="burnHint">ตำแหน่งเดียวกับเณรน้อยร้อยธรรม เฟดเข้า-ออก 2 วิ วินาที 22–35 (คลิปสั้นกว่า 35 วิ จะเลื่อนไปช่วงท้ายคลิป) (Google Sans ขาว ไม่มีขอบ)</p>
+          </div>
+
+          <hr class="burnDivider" />
+
+          <div class="burnBlock">
+            <div class="burnOptionRow">
+              <label class="burnCheck">
+                <input id="includeSubtitle" type="checkbox" />
+                <span>ใส่ซับไตเติล (Subtitle)</span>
+              </label>
+              <p class="burnHint" id="subtitleHint">ใช้ข้อความจากขั้นตอนที่ 1 เป็นบทพูด</p>
+            </div>
+
+            <div class="gridThree" id="subtitleStyleWrap">
+              <label>
+                <span>สี Subtitle</span>
+                <select id="subtitleColor">
+                  <option value="&H00FFFFFF">ขาว (White)</option>
+                  <option value="&H0000FFFF">เหลือง (Yellow)</option>
+                  <option value="&H005AA8D2">ทอง (Gold)</option>
+                  <option value="&H007FA143">เขียว (Green)</option>
+                </select>
+              </label>
+              <label>
+                <span>ขนาดตัวอักษร</span>
+                <select id="subtitleSize">
+                  <option value="16">เล็ก (16)</option>
+                  <option value="20">กลาง (20)</option>
+                  <option value="24" selected>ใหญ่ (24)</option>
+                  <option value="28">ใหญ่พิเศษ (28)</option>
+                </select>
+              </label>
+              <label>
+                <span>รูปแบบอักษร (Font)</span>
+                <select id="subtitleFont">
+                  <option value="Arial" selected>Tahoma / Arial (มาตรฐาน)</option>
+                  <option value="Thonburi">Thonburi (มีหัว)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <hr class="burnDivider" />
+
+          <div class="burnBlock">
+            <div class="burnOptionRow">
+              <label class="burnCheck">
+                <input id="includeZoom" type="checkbox" />
+                <span>ซูมเข้าพื้นหลัง</span>
+              </label>
+              <label class="burnFieldGrow" id="zoomPercentWrap">
+                <span>ระดับซูม (%)</span>
+                <input id="zoomPercent" type="number" min="100" max="300" step="1" value="125" />
+              </label>
+            </div>
+            <p class="burnHint" id="zoomHint">ซูมวิดีโอพื้นหลังแบบค่อยเป็นค่อยไปจาก 100% → เปอร์เซ็นต์ที่ตั้ง (ค่าเริ่มต้น 125%) ตรงกลางจอ — คลิปยาว: วินาที 15–30 · คลิป 15–30 วิ: จากวินาที 15 ถึงจบ · คลิปสั้นกว่า 15 วิ: ช่วงท้ายคลิป — ข้อความ Title/Brand/Institute/Subtitle อยู่ตำแหน่งเดิมบนจอ (ซูมเฉพาะพื้นหลัง)</p>
+          </div>
+
+          <div class="gridTwo subtitleActions">
+            <button id="transcribeVideoButton" class="secondaryButton" type="button">ดึงบทพูดจากวิดีโอนี้ (ถอดเสียง)</button>
+            <button id="burnSubtitleButton">เริ่มทำงาน ขั้นตอนที่สี่</button>
+          </div>
+          <p class="result" id="subtitleResult"></p>
+        </article>
+      </section>
+
+      <section class="coverSection">
+        <article class="stepPanel coverPanel">
+          <div class="stepHeader">
+            <span class="stepNumber">5</span>
+            <div>
+              <p class="stepKicker">Cover image</p>
+              <h2>สร้างรูปหน้าปก</h2>
+            </div>
+          </div>
+          <p class="burnHint">ใส่ชื่อเรื่องตรงกลางวงกลมทองบนเทมเพลตถาวร — ตัวอักษรดำ น้ำหนักปกติ (ไม่หนา) มีขอบทองบาง ๆ — ค่าเริ่มต้นดึงจากชื่อเรื่องขั้นตอนที่ 4</p>
+          <label>
+            <span>ชื่อเรื่องหน้าปก (กด Enter ขึ้นบรรทัดใหม่)</span>
+            <textarea id="coverTitle" rows="3" placeholder="เช่น เสื้อผ้าไม่ได้สกปรก&#10;แต่กายนี้แหละ&#10;ทำให้สกปรก"></textarea>
+          </label>
+          <div class="gridTwo coverStyleRow">
+            <label>
+              <span>ฟอนต์</span>
+              <select id="coverFont">
+                <option value="google-sans-variable" selected>Google Sans (หัวกลม) — แนะนำ</option>
+                <option value="noto-sans-thai">Noto Sans Thai (หัวกลม)</option>
+                <option value="kanit">Kanit</option>
+                <option value="adirek-sans">Adirek Sans</option>
+                <option value="tahoma">Tahoma</option>
+                <option value="thonburi">Thonburi (มีหัว)</option>
+              </select>
+            </label>
+            <label>
+              <span>ขนาดตัวอักษร</span>
+              <input id="coverFontSize" type="number" min="20" max="72" step="1" value="48" />
+            </label>
+          </div>
+          <div class="gridThree coverStyleRow">
+            <label>
+              <span>ระยะห่างบรรทัด</span>
+              <input id="coverLineSpacing" type="number" min="0.8" max="2.5" step="0.05" value="1.35" />
+            </label>
+            <label>
+              <span>เลื่อนซ้าย/ขวา (px)</span>
+              <input id="coverOffsetX" type="number" min="-200" max="200" step="1" value="-10" />
+            </label>
+            <label>
+              <span>เลื่อนขึ้น/ลง (px)</span>
+              <input id="coverOffsetY" type="number" min="-200" max="200" step="1" value="14" />
+            </label>
+          </div>
+          <p class="burnHint">ค่า 0 = กึ่งกลางวงกลมทอง · ค่าบวก = ขวา/ลง · ค่าลบ = ซ้าย/ขึ้น · ฟอนต์น้ำหนักปกติ (ไม่หนา)</p>
+          <div class="gridTwo subtitleActions">
+            <button id="pullCoverTitleButton" class="secondaryButton" type="button">ดึงจากขั้นตอนที่ 4</button>
+            <button id="generateCoverButton">เริ่มสร้างรูปหน้าปก</button>
+          </div>
+          <div id="coverPreviewWrap" class="coverPreviewWrap" hidden>
+            <img id="coverPreview" alt="ตัวอย่างรูปหน้าปก" />
+            <div class="coverPreviewActions">
+              <a id="coverDownloadLink" class="driveLink secondary" href="#" download="cover.png">ดาวน์โหลดรูปหน้าปก</a>
+              <p class="hint" id="coverEngineHint"></p>
+            </div>
+          </div>
+          <p class="result" id="coverResult"></p>
+        </article>
+      </section>
+
+      <section class="introSection">
+        <article class="stepPanel introPanel">
+          <div class="stepHeader">
+            <span class="stepNumber">6</span>
+            <div>
+              <p class="stepKicker">Cover intro</p>
+              <h2>แปะรูปนำหน้าคลิป (3 วินาที)</h2>
+            </div>
+          </div>
+          <p class="burnHint">ใส่รูปนิ่ง ~3 วินาทีก่อนคลิป แล้วส่งออกเป็น MP4 (เสียงมาจากคลิปวิดีโอเท่านั้น) — ถ้าเพิ่งสร้างหน้าปกในขั้นตอนที่ 5 ระบบจะแนะนำรูปนั้นให้อัตโนมัติ</p>
+          <label>
+            <span>รูปนำหน้า (PNG / JPG / WebP)</span>
+            <input id="introImageFile" type="file" accept="image/png,image/jpeg,image/webp" />
+          </label>
+          <div class="introVideoBlock">
+            <p class="fieldLabel">วิดีโอ MP4 สำหรับต่อท้ายรูปนำหน้า</p>
+            <button id="pullStep4VideoButton" class="secondaryButton" type="button">ดึงไฟล์ mp4 จากขั้นตอนที่สี่</button>
+            <label>
+              <span>หรืออัปโหลด MP4 เอง</span>
+              <input id="introVideoFile" type="file" accept="video/mp4" />
+            </label>
+          </div>
+          <p class="hint" id="introVideoHint">ยังไม่มีไฟล์วิดีโอ — กดปุ่มดึงจากขั้นตอนที่ 4 หรืออัปโหลด MP4</p>
+          <button id="prependIntroButton">สร้าง MP4 สุดท้าย</button>
+          <p class="result" id="introResult"></p>
+        </article>
+      </section>
+
+      <section class="historySection">
+        <div class="historyHeader">
+          <div>
+            <p class="eyebrow">History</p>
+            <h2>ประวัติการทำงาน</h2>
+          </div>
+          <button id="syncButton">เช็กตอนนี้</button>
+        </div>
+
+        <div class="metrics">
+          <div class="metric">
+            <span id="activeCount">0</span>
+            <small>กำลังทำ / รอเช็ก</small>
+          </div>
+          <div class="metric">
+            <span id="downloadedCount">0</span>
+            <small>โหลดเข้า Cloud Storage แล้ว</small>
+          </div>
+          <div class="metric">
+            <span>5m</span>
+            <small>เช็กอัตโนมัติ</small>
+          </div>
+        </div>
+
+        <div class="historyToolbar">
+          <label class="selectAllToggle">
+            <input id="selectAllCheckbox" type="checkbox" />
+            <span></span>
+            <strong>เลือกทั้งหมด</strong>
+          </label>
+          <div class="historyToolbarActions">
+            <button class="secondaryButton" id="downloadSelectedButton" type="button">ดาวน์โหลดที่เลือก</button>
+            <button class="secondaryButton" id="downloadAllButton" type="button">ดาวน์โหลดทั้งหมด</button>
+          </div>
+        </div>
+
+        <p class="error" id="errorText"></p>
+
+        <section class="historyList" id="historyList">
+          <div class="empty">ยังไม่มีประวัติการทำงาน</div>
+        </section>
+      </section>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>
