@@ -15,7 +15,14 @@ import {
   listCoverFonts,
 } from "./covers.js";
 import { generateElevenLabsSpeech } from "./elevenlabs.js";
-import { generateDharmaScripts } from "./scripts.js";
+import { adjustDharmaScript, generateDharmaScripts } from "./scripts.js";
+import {
+  createScriptHistory,
+  deleteScriptHistory,
+  getScriptHistory,
+  listScriptHistory,
+  updateScriptHistory,
+} from "./scriptHistory.js";
 import { getRunningHubStatus, normalizeLongestSide, startRunningHubLipSync, uploadRunningHubFile } from "./runninghub.js";
 import { storedObjectExists, streamStoredObject } from "./storage.js";
 import fs from "node:fs";
@@ -28,6 +35,8 @@ const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 80 * 1024 * 1024 } });
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicPath = path.resolve(__dirname, "..", "public");
+const outputsRoot = path.resolve(__dirname, "..", "outputs");
+const audioDir = path.join(outputsRoot, "audio");
 
 const RUNNINGHUB_ACTIVE = new Set([
   "PENDING",
@@ -46,6 +55,50 @@ function isRunningHubActiveStatus(status) {
 
 function isRunningHubCompleteStatus(status) {
   return RUNNINGHUB_COMPLETE.has(String(status || "").toUpperCase());
+}
+
+function safeAudioFilename(value) {
+  return String(value || "audio")
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80) || "audio";
+}
+
+function draftTitleFromScript(script, fallback = "แบบร่างเสียง") {
+  const text = String(script || "").replace(/\s+/g, " ").trim();
+  if (!text) return fallback;
+  return text.length > 48 ? `${text.slice(0, 48)}…` : text;
+}
+
+function makeDraftTaskId() {
+  return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function withTaskMediaUrls(task) {
+  if (!task) return task;
+  const merged = { ...task };
+  const id = merged.taskId || merged.id;
+  if (id && (merged.localMp4Path || merged.storageObject)) {
+    merged.downloadUrl = `/api/download/${encodeURIComponent(id)}`;
+  }
+  if (id && merged.localAudioPath && fs.existsSync(merged.localAudioPath)) {
+    merged.audioUrl = `/api/tasks/${encodeURIComponent(id)}/audio`;
+    merged.hasAudio = true;
+  } else {
+    merged.hasAudio = false;
+  }
+  merged.hasScript = Boolean(String(merged.script || "").trim());
+  return merged;
+}
+
+async function saveLocalAudioBuffer(buffer, { title, taskId }) {
+  await fs.promises.mkdir(audioDir, { recursive: true });
+  const stem = safeAudioFilename(title || taskId || "narration");
+  const filename = `${stem}-${taskId || Date.now()}.mp3`;
+  const localAudioPath = path.join(audioDir, filename);
+  await fs.promises.writeFile(localAudioPath, buffer);
+  return localAudioPath;
 }
 
 async function sleep(ms) {
@@ -118,18 +171,12 @@ app.get("/api/tasks", async (_req, res, next) => {
 
     const mergedTasks = [...byTaskId.values()]
       .filter((task) => String(task.status || "").toLowerCase() !== "hidden")
-      .map((task) => {
-        const merged = { ...task };
-        if (merged.storageObject || merged.localMp4Path) {
-          merged.downloadUrl = `/api/download/${encodeURIComponent(task.taskId)}`;
-        }
-        return merged;
-      })
+      .map((task) => withTaskMediaUrls({ ...task, taskId: task.taskId || task.id }))
       .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
 
     res.json({
       sheetTasks: mergedTasks,
-      firestoreTasks: storedTasks,
+      firestoreTasks: storedTasks.map((task) => withTaskMediaUrls(task)),
       localMode: sheetTasks.length === 0,
     });
   } catch (error) {
@@ -139,15 +186,44 @@ app.get("/api/tasks", async (_req, res, next) => {
 
 app.post("/api/tts", async (req, res, next) => {
   try {
+    const text = String(req.body.text || "").trim();
+    const voiceId = String(req.body.voiceId || "").trim();
+    const title = String(req.body.title || "").trim() || draftTitleFromScript(text);
+    const draftTaskId = String(req.body.draftTaskId || "").trim() || makeDraftTaskId();
+
     const audio = await generateElevenLabsSpeech({
-      text: req.body.text,
+      text,
       apiKey: req.body.apiKey,
-      voiceId: req.body.voiceId,
+      voiceId,
     });
+
+    let localAudioPath;
+    let savedDraft = null;
+    try {
+      localAudioPath = await saveLocalAudioBuffer(audio, { title, taskId: draftTaskId });
+      savedDraft = await upsertTask({
+        taskId: draftTaskId,
+        title,
+        script: text,
+        voiceId: voiceId || undefined,
+        localAudioPath,
+        fileName: path.basename(localAudioPath),
+        status: "draft",
+        message: "สร้างเสียงแล้ว รอส่ง RunningHub",
+        source: "tts-draft",
+      });
+    } catch (error) {
+      console.warn(`Could not persist TTS draft: ${error.message}`);
+    }
+
     res.json({
       model: "eleven_v3",
       mimeType: "audio/mpeg",
       audioBase64: audio.toString("base64"),
+      draftTaskId,
+      title,
+      localAudioPath: savedDraft?.localAudioPath,
+      audioUrl: savedDraft ? `/api/tasks/${encodeURIComponent(draftTaskId)}/audio` : undefined,
     });
   } catch (error) {
     next(error);
@@ -156,16 +232,151 @@ app.post("/api/tts", async (req, res, next) => {
 
 app.post("/api/scripts/generate", async (req, res, next) => {
   try {
+    const sourceText = String(req.body?.text || "").trim();
     const result = await generateDharmaScripts({
-      text: req.body?.text,
+      text: sourceText,
       apiKey: req.body?.apiKey,
     });
-    res.json(result);
+
+    let history = null;
+    try {
+      history = await createScriptHistory({
+        sourceText,
+        titles: result.titles,
+        scripts: result.scripts,
+        model: result.model,
+      });
+    } catch (error) {
+      console.warn(`Could not save script history: ${error.message}`);
+    }
+
+    res.json({
+      ...result,
+      historyId: history?.id,
+      createdAt: history?.createdAt,
+    });
   } catch (error) {
     if (error?.status) {
       res.status(error.status).json({ error: error.message });
       return;
     }
+    next(error);
+  }
+});
+
+app.post("/api/scripts/adjust", async (req, res, next) => {
+  try {
+    const sourceText = String(req.body?.text || "").trim();
+    const script = String(req.body?.script || "").trim();
+    const direction = String(req.body?.direction || "").trim().toLowerCase();
+    const style = String(req.body?.style || "").trim();
+    const historyId = String(req.body?.historyId || "").trim();
+    const scriptIndex = Number.isInteger(req.body?.scriptIndex)
+      ? req.body.scriptIndex
+      : Number.parseInt(String(req.body?.scriptIndex ?? ""), 10);
+
+    const result = await adjustDharmaScript({
+      text: sourceText,
+      script,
+      direction,
+      style,
+      apiKey: req.body?.apiKey,
+    });
+
+    let history = null;
+    if (historyId && Number.isInteger(scriptIndex) && scriptIndex >= 0) {
+      try {
+        const existing = await getScriptHistory(historyId);
+        if (existing && Array.isArray(existing.scripts) && scriptIndex < existing.scripts.length) {
+          const scripts = existing.scripts.map((item, index) => {
+            if (index !== scriptIndex) return item;
+            if (typeof item === "string") {
+              return { style: result.style || `แบบที่ ${index + 1}`, body: result.body };
+            }
+            return {
+              ...item,
+              style: result.style || item.style || `แบบที่ ${index + 1}`,
+              body: result.body,
+            };
+          });
+          history = await updateScriptHistory(historyId, { scripts });
+        }
+      } catch (error) {
+        console.warn(`Could not update script history after adjust: ${error.message}`);
+      }
+    }
+
+    res.json({
+      ...result,
+      historyId: history?.id || historyId || undefined,
+      scriptIndex: Number.isInteger(scriptIndex) ? scriptIndex : undefined,
+    });
+  } catch (error) {
+    if (error?.status) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
+});
+
+app.get("/api/scripts/history", async (_req, res, next) => {
+  try {
+    const entries = await listScriptHistory(50);
+    res.json({ entries });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/scripts/history/:id", async (req, res, next) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    const entry = await getScriptHistory(id);
+    if (!entry) {
+      res.status(404).json({ error: "script history not found." });
+      return;
+    }
+    res.json(entry);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.patch("/api/scripts/history/:id", async (req, res, next) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    const patch = {};
+    if ("selectedTitleIndex" in (req.body || {})) {
+      patch.selectedTitleIndex = req.body.selectedTitleIndex;
+    }
+    if ("selectedScriptIndex" in (req.body || {})) {
+      patch.selectedScriptIndex = req.body.selectedScriptIndex;
+    }
+    if (Array.isArray(req.body?.scripts)) {
+      patch.scripts = req.body.scripts;
+    }
+    const entry = await updateScriptHistory(id, patch);
+    if (!entry) {
+      res.status(404).json({ error: "script history not found." });
+      return;
+    }
+    res.json(entry);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete("/api/scripts/history/:id", async (req, res, next) => {
+  try {
+    const id = String(req.params.id || "").trim();
+    if (!id) {
+      res.status(400).json({ error: "id is required." });
+      return;
+    }
+    await deleteScriptHistory(id);
+    res.json({ id, deleted: true });
+  } catch (error) {
     next(error);
   }
 });
@@ -255,15 +466,39 @@ app.post("/api/lipsync", upload.fields([
   { name: "image", maxCount: 1 },
   { name: "audio", maxCount: 1 },
 ]), async (req, res, next) => {
-  try {
-    const image = req.files?.image?.[0];
-    const audio = req.files?.audio?.[0];
-    const runninghubApiKey = String(req.body.runninghubApiKey || config.runninghubApiKey || "").trim();
-    const appId = String(req.body.appId || config.runninghubWebappId || "").trim();
-    const title = String(req.body.title || "RunningHub lipsync").trim();
-    const frames = Number(req.body.frames || 1992);
-    const longestSide = normalizeLongestSide(req.body.longestSide);
+  const image = req.files?.image?.[0];
+  const audio = req.files?.audio?.[0];
+  const runninghubApiKey = String(req.body.runninghubApiKey || config.runninghubApiKey || "").trim();
+  const appId = String(req.body.appId || config.runninghubWebappId || "").trim();
+  const title = String(req.body.title || "RunningHub lipsync").trim();
+  const script = String(req.body.script || "").trim();
+  const voiceId = String(req.body.voiceId || "").trim();
+  const frames = Number(req.body.frames || 1992);
+  const longestSide = normalizeLongestSide(req.body.longestSide);
+  const requestedDraftId = String(req.body.draftTaskId || "").trim();
+  const draftTaskId = requestedDraftId.startsWith("draft-") ? requestedDraftId : makeDraftTaskId();
 
+  let localAudioPath;
+
+  async function persistAttempt(extra = {}) {
+    const taskId = extra.taskId || draftTaskId;
+    const payload = {
+      taskId,
+      title,
+      script: script || undefined,
+      voiceId: voiceId || undefined,
+      localAudioPath: localAudioPath || undefined,
+      fileName: extra.fileName || "auto-date-title.mp4",
+      frames,
+      longestSide,
+      appId: appId || undefined,
+      source: extra.source || "lipsync-attempt",
+      ...extra,
+    };
+    return upsertTask(payload);
+  }
+
+  try {
     if (!image) {
       res.status(400).json({ error: "image is required." });
       return;
@@ -276,6 +511,21 @@ app.post("/api/lipsync", upload.fields([
       res.status(400).json({ error: "RunningHub API key is required." });
       return;
     }
+
+    try {
+      localAudioPath = await saveLocalAudioBuffer(audio.buffer, { title, taskId: draftTaskId });
+    } catch (error) {
+      console.warn(`Could not save local audio before lipsync: ${error.message}`);
+    }
+
+    // Save draft/attempt before calling RunningHub so retry still works if RH fails.
+    await persistAttempt({
+      status: "draft",
+      message: "กำลังส่งเข้า RunningHub...",
+      source: "lipsync-attempt",
+    }).catch((error) => {
+      console.warn(`Could not persist lipsync draft: ${error.message}`);
+    });
 
     const [imageName, audioName] = await Promise.all([
       uploadRunningHubFile({
@@ -325,9 +575,8 @@ app.post("/api/lipsync", upload.fields([
     await appendSheetTask({ taskId, fileName: "auto-date-title.mp4", status, message: title }).catch((error) => {
       console.warn(`Could not append sheet task ${taskId}:`, error.message);
     });
-    await upsertTask({
+    await persistAttempt({
       taskId,
-      title,
       fileName: "auto-date-title.mp4",
       status,
       runninghubApiKey,
@@ -339,20 +588,64 @@ app.post("/api/lipsync", upload.fields([
       longestSide,
       runningHubStatus,
       message,
+      source: "runninghub",
     }).catch((error) => {
       console.warn(`Could not upsert task ${taskId}:`, error.message);
     });
+
+    if (draftTaskId && draftTaskId !== taskId) {
+      await deleteTask(draftTaskId).catch((error) => {
+        console.warn(`Could not remove lipsync draft ${draftTaskId}: ${error.message}`);
+      });
+    }
 
     res.status(201).json({
       taskId,
       status,
       title,
+      script: script || undefined,
       longestSide,
       runningHubStatus,
       accepted,
       message,
+      audioUrl: localAudioPath ? `/api/tasks/${encodeURIComponent(taskId)}/audio` : undefined,
       billTaskUrl: "https://www.runninghub.ai/call-api/bill-task?tab=detail",
     });
+  } catch (error) {
+    await persistAttempt({
+      status: "failed",
+      message: error.message || "RunningHub submit failed",
+      source: "lipsync-failed",
+    }).catch((persistError) => {
+      console.warn(`Could not persist failed lipsync attempt: ${persistError.message}`);
+    });
+    error.draftTaskId = draftTaskId;
+    next(error);
+  }
+});
+
+app.get("/api/tasks/:taskId/audio", async (req, res, next) => {
+  try {
+    const taskId = String(req.params.taskId || "").trim();
+    if (!taskId) {
+      res.status(400).json({ error: "taskId is required." });
+      return;
+    }
+
+    const task = await getTask(taskId);
+    const audioPath = task?.localAudioPath;
+    if (!audioPath || !fs.existsSync(audioPath)) {
+      res.status(404).json({ error: "No saved audio found for this task." });
+      return;
+    }
+
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "private, max-age=120");
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename*=UTF-8''${encodeURIComponent(path.basename(audioPath))}`
+    );
+    fs.createReadStream(audioPath).on("error", next).pipe(res);
   } catch (error) {
     next(error);
   }
@@ -759,14 +1052,15 @@ function getBrandFontPath(fontFilePath) {
   return brandFontCandidates.find((candidate) => fs.existsSync(candidate)) || fontFilePath;
 }
 
-/** Regular-weight Thai looped-head (หัวกลม) sans for title highlight boxes — not Bold. */
+/** Regular-weight Thai looped-head (หัวกลม) sans for title highlight boxes — not Bold.
+ * Prefer static TTFs: variable fonts can ignore SVG font-size in librsvg/Sharp. */
 function getTitleFontPath(fallbackFontPath) {
-  // Prefer fonts with real Thai OpenType mark positioning (used via Sharp/SVG, not drawtext).
   const titleFontCandidates = [
-    path.join(__dirname, "..", "fonts", "GoogleSans-Variable.ttf"),
     path.join(__dirname, "..", "fonts", "NotoSansThai-Regular.ttf"),
+    path.join(__dirname, "..", "fonts", "GoogleSans-Regular.ttf"),
     path.join(__dirname, "..", "fonts", "Kanit-Regular.ttf"),
     path.join(__dirname, "..", "fonts", "AdirekSans-Regular.ttf"),
+    path.join(__dirname, "..", "fonts", "GoogleSans-Variable.ttf"),
     path.join(__dirname, "..", "fonts", "Tahoma.ttf"),
     path.join(__dirname, "..", "fonts", "Thonburi.ttc"),
   ];
@@ -782,8 +1076,67 @@ function escapeXml(value) {
     .replace(/'/g, "&apos;");
 }
 
+/** Title plaque defaults — sized against a 832px-tall reference frame. */
+const DEFAULT_TITLE_FONT_SIZE = 34;
+/** Nearly full frame width; small side margins only (scale 1.0). */
+const TITLE_SIDE_MARGIN_RATIO = 0.03;
+/** Default top band — yellow bar near top like a title chrome strip. */
+const TITLE_TOP_MARGIN_RATIO = 0.035;
+const DEFAULT_TITLE_BAR_SCALE = 1;
+const DEFAULT_TITLE_OFFSET_X = 0;
+const DEFAULT_TITLE_OFFSET_Y = 0;
+const TITLE_YELLOW = { r: 236, g: 196, b: 54, alpha: 1 };
+
+function parseTitleFontSize(raw) {
+  const n = parseInt(raw, 10);
+  if (!Number.isFinite(n)) return DEFAULT_TITLE_FONT_SIZE;
+  return Math.min(64, Math.max(18, n));
+}
+
+/** Plaque width scale vs full safe width (0.55–1.08). */
+function parseTitleBarScale(raw) {
+  const n = parseFloat(raw);
+  if (!Number.isFinite(n)) return DEFAULT_TITLE_BAR_SCALE;
+  return Math.min(1.08, Math.max(0.55, n));
+}
+
+/** Horizontal/vertical offset as % of frame width/height (−45…45 / −15…55). */
+function parseTitleOffsetX(raw) {
+  const n = parseFloat(raw);
+  if (!Number.isFinite(n)) return DEFAULT_TITLE_OFFSET_X;
+  return Math.min(45, Math.max(-45, n));
+}
+
+function parseTitleOffsetY(raw) {
+  const n = parseFloat(raw);
+  if (!Number.isFinite(n)) return DEFAULT_TITLE_OFFSET_Y;
+  return Math.min(55, Math.max(-15, n));
+}
+
+/** Keep the yellow bar fully inside the frame (never fully or partially off-screen). */
+function clampTitleOverlayPosition(x, y, plaqueW, plaqueH, frameW, frameH) {
+  const maxX = Math.max(0, frameW - plaqueW);
+  const maxY = Math.max(0, frameH - plaqueH);
+  return {
+    x: Math.round(Math.max(0, Math.min(x, maxX))),
+    y: Math.round(Math.max(0, Math.min(y, maxY))),
+  };
+}
+
+function assColorToRgb(assColor) {
+  const hex = String(assColor || "").replace("&H", "");
+  const bbGgRr = hex.slice(-6);
+  if (bbGgRr.length === 6) {
+    const b = bbGgRr.slice(0, 2);
+    const g = bbGgRr.slice(2, 4);
+    const r = bbGgRr.slice(4, 6);
+    return `#${r}${g}${b}`;
+  }
+  return "#000000";
+}
+
 /**
- * Pre-render title as ONE large yellow plaque (rounded rect) with wrapped lines inside.
+ * Pre-render title as ONE large yellow plaque with wrapped lines centered inside.
  * Sharp/librsvg applies OpenType shaping so Thai upper vowels + tone marks do not collide
  * (FFmpeg drawtext/libfreetype on this host cannot).
  */
@@ -792,11 +1145,13 @@ async function renderTitleHighlightBlockPng({
   fontPath,
   fontSize,
   textColorRgb,
-  boxColor = { r: 247, g: 215, b: 72, alpha: 1 },
+  boxColor = TITLE_YELLOW,
   paddingX,
   paddingY,
   lineGap,
   maxWidth = null,
+  /** When set, yellow plaque spans this width (text stays centered inside). */
+  forceWidth = null,
   borderRadius = null,
 }) {
   const cleanLines = (Array.isArray(lines) ? lines : [lines])
@@ -807,24 +1162,31 @@ async function renderTitleHighlightBlockPng({
   }
 
   const fontUrl = String(fontPath).replace(/\\/g, "/");
-  const padX = Math.max(10, Math.round(paddingX));
-  const padY = Math.max(12, Math.round(paddingY));
-  const gap = Math.max(2, Math.round(lineGap ?? fontSize * 0.28));
+  const padX = Math.max(14, Math.round(paddingX));
+  const padY = Math.max(14, Math.round(paddingY));
+  const gap = Math.max(2, Math.round(lineGap ?? fontSize * 0.18));
   const fill = `rgb(${boxColor.r},${boxColor.g},${boxColor.b})`;
+  const targetW =
+    forceWidth && Number.isFinite(forceWidth) && forceWidth > 40
+      ? Math.round(forceWidth)
+      : null;
 
   async function renderAtSize(size) {
-    const lineHeight = Math.round(size * 1.38);
+    const lineHeight = Math.round(size * 1.32);
     const longest = Math.max(...cleanLines.map((line) => countVisualChars(line)));
-    const canvasW = Math.max(96, Math.ceil(size * Math.max(6, longest * 1.4)) + padX * 2);
+    // Wide enough canvas for centered Thai glyphs + tone marks before trim.
+    const canvasW = Math.max(120, Math.ceil(size * Math.max(6, longest * 1.2)) + padX * 2);
     const canvasH = padY * 2 + cleanLines.length * lineHeight + Math.max(0, cleanLines.length - 1) * gap;
-    const firstBaseline = padY + Math.round(size * 1.05);
+    const firstBaseline = padY + Math.round(size * 1.0);
+    const centerX = Math.round(canvasW / 2);
 
     const textNodes = cleanLines
       .map((line, index) => {
         const y = firstBaseline + index * (lineHeight + gap);
         return `<text
-    x="${padX}"
+    x="${centerX}"
     y="${y}"
+    text-anchor="middle"
     font-family="TitleThai"
     font-size="${size}"
     font-weight="400"
@@ -855,31 +1217,202 @@ async function renderTitleHighlightBlockPng({
       .png()
       .toBuffer({ resolveWithObject: true });
 
-    const width = trimmed.info.width + padX * 2;
-    const height = trimmed.info.height + padY * 2;
-    const radius = Math.max(6, Math.round(borderRadius ?? Math.min(size * 0.28, Math.min(width, height) * 0.12)));
+    const contentW = trimmed.info.width;
+    const contentH = trimmed.info.height;
+    const naturalW = contentW + padX * 2;
+    const width = targetW ? Math.max(targetW, naturalW) : naturalW;
+    const height = contentH + padY * 2;
+    const textLeft = Math.round((width - contentW) / 2);
+    const textTop = padY;
+    const radius = Math.max(
+      4,
+      Math.round(borderRadius ?? Math.min(size * 0.14, Math.min(width, height) * 0.06))
+    );
 
     const plaqueSvg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
   <rect width="${width}" height="${height}" rx="${radius}" ry="${radius}" fill="${fill}"/>
 </svg>`;
 
+    // Center trimmed ink block H+V inside the yellow plaque.
     return sharp(Buffer.from(plaqueSvg))
-      .composite([{ input: trimmed.data, left: padX, top: padY }])
+      .composite([{ input: trimmed.data, left: textLeft, top: textTop }])
       .png()
       .toBuffer({ resolveWithObject: true });
   }
 
   let size = Math.max(14, Math.round(fontSize));
   let rendered = await renderAtSize(size);
-  if (maxWidth && Number.isFinite(maxWidth) && maxWidth > 40) {
-    for (let attempt = 0; attempt < 8 && rendered.info.width > maxWidth; attempt++) {
+  const widthCap =
+    targetW ||
+    (maxWidth && Number.isFinite(maxWidth) && maxWidth > 40 ? Math.round(maxWidth) : null);
+  if (widthCap) {
+    for (let attempt = 0; attempt < 8 && rendered.info.width > widthCap; attempt++) {
       size = Math.max(14, Math.round(size * 0.9));
       rendered = await renderAtSize(size);
       if (size <= 14) break;
     }
   }
-  return rendered;
+  return { ...rendered, usedFontSize: size };
+}
+
+/**
+ * Build the yellow title overlay PNG + pixel position for a given frame size.
+ * Shared by burn-subtitles and preview-title so they match.
+ */
+async function buildTitleHighlightOverlay({
+  titleRaw,
+  width,
+  height,
+  titleColorRgb = "#000000",
+  titleFontSizeBase = DEFAULT_TITLE_FONT_SIZE,
+  titleBarScale = DEFAULT_TITLE_BAR_SCALE,
+  titleOffsetX = DEFAULT_TITLE_OFFSET_X,
+  titleOffsetY = DEFAULT_TITLE_OFFSET_Y,
+  fontFilePath,
+}) {
+  const scale = height / 832;
+  const requestedBase = parseTitleFontSize(titleFontSizeBase);
+  const barScale = parseTitleBarScale(titleBarScale);
+  const offsetXPct = parseTitleOffsetX(titleOffsetX);
+  const offsetYPct = parseTitleOffsetY(titleOffsetY);
+  const titleFontSize = Math.round(requestedBase * scale);
+  const titlePadX = Math.max(22, Math.round(34 * scale * Math.max(0.85, Math.min(1.15, barScale))));
+  const titlePadY = Math.max(18, Math.round(26 * scale * Math.max(0.85, Math.min(1.15, barScale))));
+  const titleLineGap = Math.max(2, Math.round(4 * scale));
+  // Top horizontal yellow strip; width = safe full width × barScale.
+  const sideMargin = Math.max(10, Math.round(width * TITLE_SIDE_MARGIN_RATIO));
+  const fullSafeWidth = Math.max(140, width - sideMargin * 2);
+  const maxBoxWidth = Math.max(120, Math.round(fullSafeWidth * barScale));
+  const charWidth = Math.max(9, titleFontSize * 0.62);
+  const titleFontSource = getTitleFontPath(fontFilePath);
+  let maxCharsPerLine = Math.max(
+    8,
+    Math.floor((maxBoxWidth - titlePadX * 2) / charWidth)
+  );
+  let wrappedTitleLines = wrapTitleForHighlight(titleRaw, {
+    maxLines: 2,
+    maxCharsPerLine,
+  });
+  if (wrappedTitleLines.length === 0) {
+    throw new Error("title is required for highlight plaque");
+  }
+
+  let rendered = await renderTitleHighlightBlockPng({
+    lines: wrappedTitleLines,
+    fontPath: titleFontSource,
+    fontSize: titleFontSize,
+    textColorRgb: titleColorRgb,
+    paddingX: titlePadX,
+    paddingY: titlePadY,
+    lineGap: titleLineGap,
+    maxWidth: maxBoxWidth,
+    forceWidth: maxBoxWidth,
+    borderRadius: Math.max(4, Math.round(6 * scale)),
+  });
+
+  // Prefer tighter wrap (up to 3 lines) only when a large font would otherwise shrink a lot.
+  if (rendered.usedFontSize < titleFontSize * 0.92 && requestedBase >= 42) {
+    for (const tryChars of [Math.max(6, maxCharsPerLine - 2), Math.max(5, maxCharsPerLine - 4)]) {
+      const retryLines = wrapTitleForHighlight(titleRaw, {
+        maxLines: 3,
+        maxCharsPerLine: tryChars,
+      });
+      if (retryLines.length === 0) continue;
+      const retry = await renderTitleHighlightBlockPng({
+        lines: retryLines,
+        fontPath: titleFontSource,
+        fontSize: titleFontSize,
+        textColorRgb: titleColorRgb,
+        paddingX: titlePadX,
+        paddingY: titlePadY,
+        lineGap: titleLineGap,
+        maxWidth: maxBoxWidth,
+        forceWidth: maxBoxWidth,
+        borderRadius: Math.max(4, Math.round(6 * scale)),
+      });
+      if (retry.usedFontSize >= rendered.usedFontSize) {
+        rendered = retry;
+        wrappedTitleLines = retryLines;
+        maxCharsPerLine = tryChars;
+        if (retry.usedFontSize >= titleFontSize * 0.95) break;
+      }
+    }
+  }
+
+  // Default: centered horizontally, top band (not vertical center of the frame).
+  const baseX = Math.round((width - rendered.info.width) / 2);
+  const baseY = Math.max(8, Math.round(height * TITLE_TOP_MARGIN_RATIO));
+  const rawX = baseX + Math.round((width * offsetXPct) / 100);
+  const rawY = baseY + Math.round((height * offsetYPct) / 100);
+  const { x: overlayXPx, y: overlayY0Px } = clampTitleOverlayPosition(
+    rawX,
+    rawY,
+    rendered.info.width,
+    rendered.info.height,
+    width,
+    height
+  );
+
+  return {
+    png: rendered.data,
+    width: rendered.info.width,
+    height: rendered.info.height,
+    x: overlayXPx,
+    y: overlayY0Px,
+    lines: wrappedTitleLines,
+    fontSize: rendered.usedFontSize || titleFontSize,
+    barScale,
+    offsetX: offsetXPct,
+    offsetY: offsetYPct,
+  };
+}
+
+async function extractVideoFramePng(videoPath, { atSec = 3, widthHint = null, heightHint = null } = {}) {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const framePath = path.join("/tmp", `preview-frame-${id}.png`);
+  const seek = Math.max(0, Number(atSec) || 0);
+  try {
+    await execPromise(
+      `ffmpeg -y -ss ${seek.toFixed(2)} -i "${videoPath}" -frames:v 1 -q:v 2 "${framePath}"`
+    );
+    const buf = await fs.promises.readFile(framePath);
+    return buf;
+  } catch (firstError) {
+    // Retry near start if seek past short clips.
+    try {
+      await execPromise(`ffmpeg -y -ss 0.2 -i "${videoPath}" -frames:v 1 -q:v 2 "${framePath}"`);
+      return await fs.promises.readFile(framePath);
+    } catch {
+      if (widthHint && heightHint) {
+        return null;
+      }
+      throw firstError;
+    }
+  } finally {
+    await fs.promises.unlink(framePath).catch(() => {});
+  }
+}
+
+async function makePlaceholderTitleFrame(width = 576, height = 1024) {
+  const w = Math.max(320, Math.round(width));
+  const h = Math.max(480, Math.round(height));
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3a2a1c"/>
+      <stop offset="55%" stop-color="#6b4a2e"/>
+      <stop offset="100%" stop-color="#1c140e"/>
+    </linearGradient>
+  </defs>
+  <rect width="${w}" height="${h}" fill="url(#g)"/>
+  <text x="${Math.round(w / 2)}" y="${Math.round(h * 0.52)}" text-anchor="middle"
+    fill="rgba(255,255,255,0.35)" font-family="sans-serif" font-size="${Math.round(Math.min(w, h) * 0.045)}">
+    ตัวอย่างเฟรม (ยังไม่มีวิดีโอ)
+  </text>
+</svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
 function computeInstituteWindow(duration) {
@@ -953,6 +1486,106 @@ function splitTextIntoSubtitleBlocks(text, maxLineLen = 35) {
   return blocks.filter(Boolean);
 }
 
+/**
+ * Lightweight title preview: composite yellow plaque onto a frame from the Step 4 video
+ * (or a placeholder if no video). Same plaque geometry as burn-subtitles.
+ */
+app.post("/api/preview-title", upload.single("video"), async (req, res, next) => {
+  const titleRaw = String(req.body.title || "").trim();
+  if (!titleRaw) {
+    res.status(400).json({ error: "กรุณากรอกชื่อเรื่องก่อนพรีวิว" });
+    return;
+  }
+
+  const titleColorRaw = req.body.titleColor || "&H00000000";
+  const titleFontColor = /^&H[0-9A-Fa-f]{8}$/.test(titleColorRaw) ? titleColorRaw : "&H00000000";
+  const titleFontSizeBase = parseTitleFontSize(req.body.titleFontSize ?? req.body.titleSize);
+  const titleBarScale = parseTitleBarScale(req.body.titleBarScale);
+  const titleOffsetX = parseTitleOffsetX(req.body.titleOffsetX);
+  const titleOffsetY = parseTitleOffsetY(req.body.titleOffsetY);
+  const titleColorRgb = assColorToRgb(titleFontColor);
+  const fontFilePath = path.join(__dirname, "..", "fonts", "Tahoma.ttf");
+  const id = Date.now();
+  const inputPath = req.file ? path.join("/tmp", `preview-input-${id}.mp4`) : null;
+  const cleanup = [];
+
+  try {
+    let frameBuffer = null;
+    let width = 576;
+    let height = 1024;
+
+    if (req.file?.buffer) {
+      await fs.promises.writeFile(inputPath, req.file.buffer);
+      cleanup.push(inputPath);
+
+      let stderrOutputForInfo = "";
+      try {
+        const { stderr } = await execPromise(`ffmpeg -i "${inputPath}"`);
+        stderrOutputForInfo = stderr;
+      } catch (error) {
+        stderrOutputForInfo = error.stderr || "";
+      }
+      const resMatch = stderrOutputForInfo.match(/Video:.*?\s(\d{2,4})x(\d{2,4})/);
+      if (resMatch) {
+        width = parseInt(resMatch[1], 10) || width;
+        height = parseInt(resMatch[2], 10) || height;
+      }
+
+      frameBuffer = await extractVideoFramePng(inputPath, { atSec: 3, widthHint: width, heightHint: height });
+    }
+
+    if (!frameBuffer) {
+      frameBuffer = await makePlaceholderTitleFrame(width, height);
+    }
+
+    const frameMeta = await sharp(frameBuffer).metadata();
+    width = frameMeta.width || width;
+    height = frameMeta.height || height;
+
+    const overlay = await buildTitleHighlightOverlay({
+      titleRaw,
+      width,
+      height,
+      titleColorRgb,
+      titleFontSizeBase,
+      titleBarScale,
+      titleOffsetX,
+      titleOffsetY,
+      fontFilePath,
+    });
+
+    const left = overlay.x;
+    const top = overlay.y;
+
+    const previewPng = await sharp(frameBuffer)
+      .ensureAlpha()
+      .composite([{ input: overlay.png, left, top }])
+      .png()
+      .toBuffer();
+
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename*=UTF-8''${encodeURIComponent("title-preview.png")}`
+    );
+    res.setHeader(
+      "Access-Control-Expose-Headers",
+      "X-Title-Font-Size, X-Title-Lines, X-Title-Bar-Scale, X-Title-Offset-X, X-Title-Offset-Y"
+    );
+    res.setHeader("X-Title-Font-Size", String(overlay.fontSize));
+    res.setHeader("X-Title-Lines", encodeURIComponent(overlay.lines.join(" | ")));
+    res.setHeader("X-Title-Bar-Scale", String(overlay.barScale));
+    res.setHeader("X-Title-Offset-X", String(overlay.offsetX));
+    res.setHeader("X-Title-Offset-Y", String(overlay.offsetY));
+    res.send(previewPng);
+  } catch (error) {
+    next(error);
+  } finally {
+    await Promise.all(cleanup.map((p) => fs.promises.unlink(p).catch(() => {})));
+  }
+});
+
 app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) => {
   const videoFile = req.file;
   const text = String(req.body.text || "").trim();
@@ -964,13 +1597,17 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
   const includeInstituteText = ["1", "true", "on", "yes"].includes(String(req.body.includeInstituteText || "0").toLowerCase());
   const includeZoom = ["1", "true", "on", "yes"].includes(String(req.body.includeZoom || "0").toLowerCase());
   const zoomPercentRaw = parseFloat(req.body.zoomPercent);
-  const zoomPercent = Number.isFinite(zoomPercentRaw) ? Math.min(300, Math.max(100, zoomPercentRaw)) : 125;
+  const zoomPercent = Number.isFinite(zoomPercentRaw) ? Math.min(300, Math.max(100, zoomPercentRaw)) : 150;
   const brandOverlayText = String(req.body.brandText || "เณรน้อย..ร้อยธรรม").trim() || "เณรน้อย..ร้อยธรรม";
   const instituteTextRaw = String(req.body.instituteText || "สถาบันวิปัสสนาวิชาลัย\nวัดมเหยงคณ์");
   const instituteLines = splitTitleLines(instituteTextRaw);
   const titleColorRaw = req.body.titleColor || "&H00000000";
   const fontColor = /^&H[0-9A-Fa-f]{8}$/.test(req.body.color) ? req.body.color : "&H00FFFFFF";
   const titleFontColor = /^&H[0-9A-Fa-f]{8}$/.test(titleColorRaw) ? titleColorRaw : "&H00000000";
+  const titleFontSizeBase = parseTitleFontSize(req.body.titleFontSize ?? req.body.titleSize);
+  const titleBarScale = parseTitleBarScale(req.body.titleBarScale);
+  const titleOffsetX = parseTitleOffsetX(req.body.titleOffsetX);
+  const titleOffsetY = parseTitleOffsetY(req.body.titleOffsetY);
   const fontSize = parseInt(req.body.size, 10) || 18;
   const fontName = /^[a-zA-Z0-9\s-]+$/.test(req.body.font) ? req.body.font : "Arial";
   const progressId = req.body.progressId || String(Date.now());
@@ -1031,39 +1668,25 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
     if (fontName === "Thonburi" || fontName === "Helvetica Neue") {
       fontFilePath = path.join(__dirname, "..", "fonts", "Thonburi.ttc");
     }
-    
-    const assColorToRgb = (assColor) => {
-      const hex = assColor.replace("&H", "");
-      const bbGgRr = hex.slice(-6);
-      if (bbGgRr.length === 6) {
-        const b = bbGgRr.slice(0, 2);
-        const g = bbGgRr.slice(2, 4);
-        const r = bbGgRr.slice(4, 6);
-        return `#${r}${g}${b}`;
-      }
-      return "#ffffff";
-    };
-    
+
     const targetColor = assColorToRgb(fontColor);
     const titleColorRgb = assColorToRgb(titleFontColor);
-    
+
     const scale = height / 832;
     const actualFontSize = Math.round(fontSize * scale);
     const borderW = Math.max(2, Math.round(3 * scale));
     const lineSpacing = Math.round(6 * scale);
     const bottomMargin = Math.round(75 * scale);
-    
+
     const drawtextFilters = [];
     const titleOverlayInputs = []; // { path, x, y }
 
-    // Shared layout with brand "เณรน้อย..ร้อยธรรม": upper-left, ~36×scale.
+    // Brand "เณรน้อย..ร้อยธรรม": upper-left, ~36×scale.
     const brandFontSize = Math.round(36 * scale);
     const brandLineSpacing = Math.round(4 * scale);
     const brandLineStep = brandFontSize + brandLineSpacing;
     const overlayX = "w*0.11";
     const overlayY0 = "h*0.11";
-    const overlayXPx = Math.round(width * 0.11);
-    const overlayY0Px = Math.round(height * 0.11);
 
     // Title: seconds 2–10 with 0.5s fade in/out. Brand: seconds 12–20.
     const TITLE_START = 2;
@@ -1073,41 +1696,26 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
     const BRAND_END = 20;
 
     if (includeTitle && titleLines.length > 0) {
-      // Sharp/SVG OpenType shaping + one large yellow plaque (drawtext cannot stack Thai marks correctly).
-      const titleFontSource = getTitleFontPath(fontFilePath);
-      const titleFontSize = brandFontSize;
-      const titlePadX = Math.max(14, Math.round(20 * scale));
-      const titlePadY = Math.max(12, Math.round(16 * scale));
-      const titleLineGap = Math.max(4, Math.round(6 * scale));
-      const rightMargin = Math.round(width * 0.11);
-      const maxBoxWidth = Math.max(120, width - overlayXPx - rightMargin);
-      const maxCharsPerLine = Math.max(
-        10,
-        Math.floor((maxBoxWidth - titlePadX * 2) / Math.max(12, titleFontSize * 0.92))
-      );
-      const wrappedTitleLines = wrapTitleForHighlight(titleRaw, {
-        maxLines: 2,
-        maxCharsPerLine,
-      });
-
-      const rendered = await renderTitleHighlightBlockPng({
-        lines: wrappedTitleLines,
-        fontPath: titleFontSource,
-        fontSize: titleFontSize,
-        textColorRgb: titleColorRgb,
-        paddingX: titlePadX,
-        paddingY: titlePadY,
-        lineGap: titleLineGap,
-        maxWidth: maxBoxWidth,
+      // Sharp/SVG plaque — same path as /api/preview-title.
+      const overlay = await buildTitleHighlightOverlay({
+        titleRaw,
+        width,
+        height,
+        titleColorRgb,
+        titleFontSizeBase,
+        titleBarScale,
+        titleOffsetX,
+        titleOffsetY,
+        fontFilePath,
       });
       const titlePngPath = path.join("/tmp", `title-${id}.png`);
-      await fs.promises.writeFile(titlePngPath, rendered.data);
+      await fs.promises.writeFile(titlePngPath, overlay.png);
       textFilesToCleanup.push(titlePngPath);
 
       titleOverlayInputs.push({
         path: titlePngPath,
-        x: overlayXPx,
-        y: overlayY0Px,
+        x: overlay.x,
+        y: overlay.y,
       });
     }
 
@@ -1181,19 +1789,25 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
     }
 
     // Static center zoom on background only, then burn text so overlays stay fixed on screen.
+    // Scale up by zoom factor, then center-crop back to the original even frame size for the full clip.
     const filterSegments = [];
     let currentLabel = "0:v";
+    let appliedZoomPercent = 0;
     if (includeZoom && zoomPercent > 100) {
       const zoomTarget = zoomPercent / 100;
+      const zoomStr = zoomTarget.toFixed(6);
       const outW = Math.max(2, Math.floor(width / 2) * 2);
       const outH = Math.max(2, Math.floor(height / 2) * 2);
-      // Scale up by fixed factor, then center-crop back to frame size (no gradual zoompan).
-      const scaleW = Math.max(outW, Math.floor((outW * zoomTarget) / 2) * 2);
-      const scaleH = Math.max(outH, Math.floor((outH * zoomTarget) / 2) * 2);
+      // Explicit WxH crop (not iw/zoom after scale) keeps output size identical and zoom clearly visible.
       filterSegments.push(
-        `[${currentLabel}]scale=${scaleW}:${scaleH},crop=${outW}:${outH}[zoomed]`
+        `[${currentLabel}]scale=2*trunc(iw*${zoomStr}/2):2*trunc(ih*${zoomStr}/2),` +
+          `crop=${outW}:${outH}:(iw-ow)/2:(ih-oh)/2,setsar=1[zoomed]`
       );
       currentLabel = "zoomed";
+      appliedZoomPercent = zoomPercent;
+      console.log(
+        `[burn-subtitles] building static zoom ${zoomPercent}% → scale×${zoomStr} then crop ${outW}x${outH}`
+      );
     }
 
     const ffmpegArgs = ["-y", "-i", inputPath];
@@ -1272,6 +1886,11 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
     
     res.setHeader("Content-Type", "video/mp4");
     res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent("subtitled-" + (videoFile.originalname || "video.mp4"))}`);
+    res.setHeader("Access-Control-Expose-Headers", "X-Burn-Zoom, Content-Disposition");
+    res.setHeader("X-Burn-Zoom", appliedZoomPercent > 100 ? String(appliedZoomPercent) : "off");
+    if (appliedZoomPercent > 100) {
+      console.log(`[burn-subtitles] static background zoom ${appliedZoomPercent}% applied`);
+    }
     
     const cleanAllTempFiles = async () => {
       try {
@@ -1580,7 +2199,10 @@ app.get("*", (_req, res) => {
 
 app.use((error, _req, res, _next) => {
   console.error(error);
-  res.status(500).json({ error: error.message });
+  res.status(500).json({
+    error: error.message,
+    ...(error.draftTaskId ? { draftTaskId: error.draftTaskId } : {}),
+  });
 });
 
 app.listen(config.port, () => {

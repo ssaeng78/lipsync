@@ -67,6 +67,7 @@ export async function syncPendingTasks() {
 
   for (const row of rows) {
     if (!ACTIVE_STATUSES.has(String(row.status || "").toLowerCase())) continue;
+    if (String(row.taskId || "").startsWith("draft-")) continue;
 
     const taskRecord = {
       taskId: row.taskId,

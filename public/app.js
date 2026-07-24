@@ -36,6 +36,23 @@ const includeInstituteText = document.querySelector("#includeInstituteText");
 const instituteText = document.querySelector("#instituteText");
 const instituteFieldWrap = document.querySelector("#instituteFieldWrap");
 const titleColor = document.querySelector("#titleColor");
+const titleFontSize = document.querySelector("#titleFontSize");
+const titleFontSizeValue = document.querySelector("#titleFontSizeValue");
+const titleStyleWrap = document.querySelector("#titleStyleWrap");
+const titleTransformWrap = document.querySelector("#titleTransformWrap");
+const titleBarScaleValue = document.querySelector("#titleBarScaleValue");
+const titleOffsetXValue = document.querySelector("#titleOffsetXValue");
+const titleOffsetYValue = document.querySelector("#titleOffsetYValue");
+const titleBarShrink = document.querySelector("#titleBarShrink");
+const titleBarExpand = document.querySelector("#titleBarExpand");
+const titleMoveLeft = document.querySelector("#titleMoveLeft");
+const titleMoveRight = document.querySelector("#titleMoveRight");
+const titleMoveUp = document.querySelector("#titleMoveUp");
+const titleMoveDown = document.querySelector("#titleMoveDown");
+const titleTransformReset = document.querySelector("#titleTransformReset");
+const previewTitleButton = document.querySelector("#previewTitleButton");
+const titlePreviewWrap = document.querySelector("#titlePreviewWrap");
+const titlePreview = document.querySelector("#titlePreview");
 const subtitleColor = document.querySelector("#subtitleColor");
 const subtitleSize = document.querySelector("#subtitleSize");
 const subtitleFont = document.querySelector("#subtitleFont");
@@ -56,12 +73,44 @@ const pullStep4VideoButton = document.querySelector("#pullStep4VideoButton");
 const introVideoHint = document.querySelector("#introVideoHint");
 const prependIntroButton = document.querySelector("#prependIntroButton");
 const introResult = document.querySelector("#introResult");
+const useStep5CoverButton = document.querySelector("#useStep5CoverButton");
+const introCoverStatus = document.querySelector("#introCoverStatus");
+const introImageMeta = document.querySelector("#introImageMeta");
+const introImageThumb = document.querySelector("#introImageThumb");
+const introImageName = document.querySelector("#introImageName");
+const introImageSize = document.querySelector("#introImageSize");
+const introVideoMeta = document.querySelector("#introVideoMeta");
+const introVideoName = document.querySelector("#introVideoName");
+const introStatusImage = document.querySelector("#introStatusImage");
+const introStatusVideo = document.querySelector("#introStatusVideo");
+const introStatusResult = document.querySelector("#introStatusResult");
+const introDisableReason = document.querySelector("#introDisableReason");
+const introDownloadButton = document.querySelector("#introDownloadButton");
+const introVideoSourceStep4 = document.querySelector("#introVideoSourceStep4");
+const introVideoSourceUpload = document.querySelector("#introVideoSourceUpload");
+const introVideoSourceStep4Panel = document.querySelector("#introVideoSourceStep4Panel");
+const introVideoSourceUploadPanel = document.querySelector("#introVideoSourceUploadPanel");
 const coverTitle = document.querySelector("#coverTitle");
 const coverFont = document.querySelector("#coverFont");
 const coverFontSize = document.querySelector("#coverFontSize");
 const coverLineSpacing = document.querySelector("#coverLineSpacing");
 const coverOffsetX = document.querySelector("#coverOffsetX");
 const coverOffsetY = document.querySelector("#coverOffsetY");
+const coverFontSizeValue = document.querySelector("#coverFontSizeValue");
+const coverLineSpacingValue = document.querySelector("#coverLineSpacingValue");
+const coverOffsetXValue = document.querySelector("#coverOffsetXValue");
+const coverOffsetYValue = document.querySelector("#coverOffsetYValue");
+const coverFontSizeDec = document.querySelector("#coverFontSizeDec");
+const coverFontSizeInc = document.querySelector("#coverFontSizeInc");
+const coverLineSpacingDec = document.querySelector("#coverLineSpacingDec");
+const coverLineSpacingInc = document.querySelector("#coverLineSpacingInc");
+const coverMoveLeft = document.querySelector("#coverMoveLeft");
+const coverMoveRight = document.querySelector("#coverMoveRight");
+const coverMoveUp = document.querySelector("#coverMoveUp");
+const coverMoveDown = document.querySelector("#coverMoveDown");
+const coverPositionReset = document.querySelector("#coverPositionReset");
+const coverPreviewStatus = document.querySelector("#coverPreviewStatus");
+const coverPreviewEmpty = document.querySelector("#coverPreviewEmpty");
 const pullCoverTitleButton = document.querySelector("#pullCoverTitleButton");
 const generateCoverButton = document.querySelector("#generateCoverButton");
 const coverPreviewWrap = document.querySelector("#coverPreviewWrap");
@@ -83,8 +132,18 @@ const scriptTitlesWrap = document.querySelector("#scriptTitlesWrap");
 const scriptTitlesList = document.querySelector("#scriptTitlesList");
 const scriptBodiesWrap = document.querySelector("#scriptBodiesWrap");
 const scriptBodiesList = document.querySelector("#scriptBodiesList");
+const scriptHistoryList = document.querySelector("#scriptHistoryList");
+const scriptHistoryError = document.querySelector("#scriptHistoryError");
+const refreshScriptHistoryButton = document.querySelector("#refreshScriptHistoryButton");
 
 let selectedScriptBody = "";
+let selectedScriptTitle = "";
+let selectedTitleIndex = null;
+let selectedScriptIndex = null;
+let currentScriptHistoryId = "";
+let latestScriptHistory = [];
+let latestScriptTitles = [];
+let latestScriptBodies = [];
 
 function switchStudioView(viewName) {
   const isScripts = viewName === "scripts";
@@ -123,11 +182,62 @@ async function copyText(value) {
   }
 }
 
-function renderScriptResults({ titles = [], scripts = [] } = {}) {
+function formatThaiDateTime(value) {
+  const date = new Date(value || "");
+  if (!Number.isFinite(date.getTime())) return String(value || "-");
+  return date.toLocaleString("th-TH", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function previewText(value, max = 90) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  if (!text) return "-";
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+async function persistScriptSelection(patch = {}) {
+  if (!currentScriptHistoryId) return;
+  try {
+    await request(`/api/scripts/history/${encodeURIComponent(currentScriptHistoryId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  } catch {
+    // Selection persistence is best-effort; generation history already exists.
+  }
+}
+
+function renderScriptResults({
+  titles = [],
+  scripts = [],
+  selectedTitleIndex: restoreTitleIndex = null,
+  selectedScriptIndex: restoreScriptIndex = null,
+} = {}) {
   scriptTitlesList.innerHTML = "";
   scriptBodiesList.innerHTML = "";
   selectedScriptBody = "";
+  selectedScriptTitle = "";
+  selectedTitleIndex = null;
+  selectedScriptIndex = null;
   useScriptInLipsyncButton.disabled = true;
+  latestScriptTitles = Array.isArray(titles) ? [...titles] : [];
+  latestScriptBodies = Array.isArray(scripts)
+    ? scripts.map((item, index) => {
+      if (typeof item === "string") {
+        return { style: `แบบที่ ${index + 1}`, body: item };
+      }
+      return {
+        style: item?.style || `แบบที่ ${index + 1}`,
+        body: item?.body || "",
+      };
+    })
+    : [];
 
   titles.forEach((title, index) => {
     const card = document.createElement("div");
@@ -146,9 +256,12 @@ function renderScriptResults({ titles = [], scripts = [] } = {}) {
     `;
     card.querySelector(".scriptTitleText").textContent = title;
 
-    const selectTitleCard = () => {
+    const selectTitleCard = async () => {
       scriptTitlesList.querySelectorAll(".scriptCard").forEach((el) => el.classList.remove("is-selected"));
       card.classList.add("is-selected");
+      selectedTitleIndex = index;
+      selectedScriptTitle = title;
+      await persistScriptSelection({ selectedTitleIndex: index });
     };
 
     card.addEventListener("click", (event) => {
@@ -170,8 +283,8 @@ function renderScriptResults({ titles = [], scripts = [] } = {}) {
       scriptGenStatus.textContent = `คัดลอกหัวข้อ ${index + 1} แล้ว`;
       scriptGenStatus.className = "result";
     });
-    card.querySelector("[data-use-title]").addEventListener("click", () => {
-      selectTitleCard();
+    card.querySelector("[data-use-title]").addEventListener("click", async () => {
+      await selectTitleCard();
       if (subtitleTitle) subtitleTitle.value = title;
       if (coverTitle) coverTitle.value = title;
       if (taskTitleInput) taskTitleInput.value = title.replace(/\n+/g, " ").trim();
@@ -181,41 +294,223 @@ function renderScriptResults({ titles = [], scripts = [] } = {}) {
     scriptTitlesList.append(card);
   });
 
-  scripts.forEach((item, index) => {
-    const body = typeof item === "string" ? item : (item.body || "");
-    const style = typeof item === "string" ? `แบบที่ ${index + 1}` : (item.style || `แบบที่ ${index + 1}`);
+  latestScriptBodies.forEach((item, index) => {
+    const body = item.body || "";
+    const style = item.style || `แบบที่ ${index + 1}`;
     const card = document.createElement("div");
     card.className = "scriptCard";
+    card.dataset.scriptIndex = String(index);
     card.innerHTML = `
       <div class="scriptCardHeader">
         <strong></strong>
         <div class="scriptCardActions">
           <button type="button" class="secondaryButton" data-select>เลือก</button>
           <button type="button" class="secondaryButton" data-copy>คัดลอก</button>
+          <button type="button" class="secondaryButton" data-longer>ทำให้ยาวขึ้น</button>
+          <button type="button" class="secondaryButton" data-shorter>ทำให้สั้นลง</button>
         </div>
       </div>
       <p class="scriptCardBody"></p>
     `;
-    card.querySelector("strong").textContent = style;
-    card.querySelector(".scriptCardBody").textContent = body;
-    card.querySelector("[data-copy]").addEventListener("click", async () => {
-      await copyText(body);
-      scriptGenStatus.textContent = `คัดลอกสคริปต์ ${index + 1} แล้ว`;
-      scriptGenStatus.className = "result";
-    });
-    card.querySelector("[data-select]").addEventListener("click", () => {
-      selectedScriptBody = body;
+    const styleEl = card.querySelector("strong");
+    const bodyEl = card.querySelector(".scriptCardBody");
+    const selectButton = card.querySelector("[data-select]");
+    const copyButton = card.querySelector("[data-copy]");
+    const longerButton = card.querySelector("[data-longer]");
+    const shorterButton = card.querySelector("[data-shorter]");
+    styleEl.textContent = style;
+    bodyEl.textContent = body;
+
+    const getCurrentBody = () => latestScriptBodies[index]?.body || bodyEl.textContent || "";
+    const getCurrentStyle = () => latestScriptBodies[index]?.style || styleEl.textContent || style;
+
+    const selectThisScript = async () => {
+      const currentBody = getCurrentBody();
+      selectedScriptBody = currentBody;
+      selectedScriptIndex = index;
       scriptBodiesList.querySelectorAll(".scriptCard").forEach((el) => el.classList.remove("is-selected"));
       card.classList.add("is-selected");
       useScriptInLipsyncButton.disabled = !selectedScriptBody;
+      await persistScriptSelection({ selectedScriptIndex: index });
+    };
+
+    copyButton.addEventListener("click", async () => {
+      await copyText(getCurrentBody());
+      scriptGenStatus.textContent = `คัดลอกสคริปต์ ${index + 1} แล้ว`;
+      scriptGenStatus.className = "result";
+    });
+    selectButton.addEventListener("click", async () => {
+      await selectThisScript();
       scriptGenStatus.textContent = `เลือกสคริปต์ ${index + 1} แล้ว — กดส่งไป Lipsync ได้`;
       scriptGenStatus.className = "result";
     });
+
+    const adjustScript = async (direction) => {
+      const currentBody = getCurrentBody();
+      const currentStyle = getCurrentStyle();
+      if (!currentBody) {
+        scriptGenError.textContent = "ไม่มีข้อความสคริปต์ให้ปรับ";
+        return;
+      }
+
+      const sourceText = scriptSourceText.value.trim();
+      const busyLabel = direction === "longer" ? "กำลังยาวขึ้น..." : "กำลังสั้นลง...";
+      const idleLonger = "ทำให้ยาวขึ้น";
+      const idleShorter = "ทำให้สั้นลง";
+
+      scriptGenError.textContent = "";
+      card.classList.add("is-adjusting");
+      longerButton.disabled = true;
+      shorterButton.disabled = true;
+      selectButton.disabled = true;
+      copyButton.disabled = true;
+      longerButton.textContent = direction === "longer" ? busyLabel : idleLonger;
+      shorterButton.textContent = direction === "shorter" ? busyLabel : idleShorter;
+      scriptGenStatus.textContent = direction === "longer"
+        ? `กำลังทำให้สคริปต์ ${index + 1} ยาวขึ้น...`
+        : `กำลังทำให้สคริปต์ ${index + 1} สั้นลง...`;
+      scriptGenStatus.className = "result";
+
+      try {
+        const data = await request("/api/scripts/adjust", {
+          method: "POST",
+          body: JSON.stringify({
+            text: sourceText,
+            script: currentBody,
+            direction,
+            style: currentStyle,
+            historyId: currentScriptHistoryId || undefined,
+            scriptIndex: index,
+          }),
+        });
+
+        const nextBody = String(data.body || "").trim();
+        const nextStyle = String(data.style || currentStyle).trim() || currentStyle;
+        if (!nextBody) throw new Error("ไม่ได้รับสคริปต์ที่ปรับแล้ว");
+
+        latestScriptBodies[index] = { style: nextStyle, body: nextBody };
+        styleEl.textContent = nextStyle;
+        bodyEl.textContent = nextBody;
+
+        if (selectedScriptIndex === index) {
+          selectedScriptBody = nextBody;
+          useScriptInLipsyncButton.disabled = !selectedScriptBody;
+        }
+
+        scriptGenStatus.textContent = direction === "longer"
+          ? `ทำให้สคริปต์ ${index + 1} ยาวขึ้นแล้ว`
+          : `ทำให้สคริปต์ ${index + 1} สั้นลงแล้ว`;
+        scriptGenStatus.className = "result";
+      } catch (error) {
+        scriptGenError.textContent = error.message || "ปรับความยาวสคริปต์ไม่สำเร็จ";
+        scriptGenStatus.textContent = "";
+      } finally {
+        card.classList.remove("is-adjusting");
+        longerButton.disabled = false;
+        shorterButton.disabled = false;
+        selectButton.disabled = false;
+        copyButton.disabled = false;
+        longerButton.textContent = idleLonger;
+        shorterButton.textContent = idleShorter;
+      }
+    };
+
+    longerButton.addEventListener("click", () => adjustScript("longer"));
+    shorterButton.addEventListener("click", () => adjustScript("shorter"));
     scriptBodiesList.append(card);
   });
 
   scriptTitlesWrap.hidden = titles.length === 0;
-  scriptBodiesWrap.hidden = scripts.length === 0;
+  scriptBodiesWrap.hidden = latestScriptBodies.length === 0;
+
+  if (Number.isInteger(restoreTitleIndex) && restoreTitleIndex >= 0 && restoreTitleIndex < titles.length) {
+    const titleCard = scriptTitlesList.children[restoreTitleIndex];
+    if (titleCard) {
+      titleCard.classList.add("is-selected");
+      selectedTitleIndex = restoreTitleIndex;
+      selectedScriptTitle = titles[restoreTitleIndex];
+    }
+  }
+  if (Number.isInteger(restoreScriptIndex) && restoreScriptIndex >= 0 && restoreScriptIndex < latestScriptBodies.length) {
+    const scriptCard = scriptBodiesList.children[restoreScriptIndex];
+    const body = latestScriptBodies[restoreScriptIndex]?.body || "";
+    if (scriptCard) {
+      scriptCard.classList.add("is-selected");
+      selectedScriptBody = body;
+      selectedScriptIndex = restoreScriptIndex;
+      useScriptInLipsyncButton.disabled = !selectedScriptBody;
+    }
+  }
+}
+
+function renderScriptHistory(entries) {
+  latestScriptHistory = Array.isArray(entries) ? [...entries] : [];
+  if (!scriptHistoryList) return;
+
+  if (latestScriptHistory.length === 0) {
+    scriptHistoryList.innerHTML = '<div class="empty">ยังไม่มีประวัติสคริปต์</div>';
+    return;
+  }
+
+  scriptHistoryList.innerHTML = latestScriptHistory.map((entry) => {
+    const titles = Array.isArray(entry.titles) ? entry.titles : [];
+    const firstTitle = titles[0] || previewText(entry.sourceText, 60);
+    return `
+      <article class="historyItem scriptHistoryItem">
+        <div class="historyMain">
+          <div class="historyIdentity">
+            <span class="pickSpacer"></span>
+            <div>
+              <span class="status draft">script</span>
+              <h3>${escapeHtml(firstTitle)}</h3>
+              <p class="scriptHistoryMeta">${escapeHtml(formatThaiDateTime(entry.createdAt))}</p>
+            </div>
+          </div>
+          <div class="historyActions">
+            <div class="historyTime">${escapeHtml(formatThaiDateTime(entry.createdAt))}</div>
+            <button class="reloadHistoryButton" data-script-history-id="${escapeHtml(entry.id)}" type="button">โหลดกลับ</button>
+            <button class="deleteHistoryButton" data-script-history-id="${escapeHtml(entry.id)}" type="button">ลบ</button>
+          </div>
+        </div>
+        <dl>
+          <div>
+            <dt>ข้อความต้นทาง</dt>
+            <dd>${escapeHtml(previewText(entry.sourceText, 140))}</dd>
+          </div>
+          <div>
+            <dt>หัวข้อ</dt>
+            <dd>${escapeHtml(titles.slice(0, 3).map((title, index) => `${index + 1}. ${previewText(title, 40)}`).join(" · ") || "-")}</dd>
+          </div>
+        </dl>
+      </article>
+    `;
+  }).join("");
+}
+
+async function loadScriptHistory() {
+  if (!scriptHistoryList) return;
+  if (scriptHistoryError) scriptHistoryError.textContent = "";
+  if (!apiBaseUrl()) return;
+  try {
+    const payload = await request("/api/scripts/history");
+    renderScriptHistory(payload.entries || []);
+  } catch (error) {
+    if (scriptHistoryError) scriptHistoryError.textContent = error.message;
+  }
+}
+
+async function loadScriptHistoryIntoForm(entry) {
+  scriptSourceText.value = String(entry.sourceText || "");
+  currentScriptHistoryId = entry.id || "";
+  renderScriptResults({
+    titles: entry.titles || [],
+    scripts: entry.scripts || [],
+    selectedTitleIndex: entry.selectedTitleIndex,
+    selectedScriptIndex: entry.selectedScriptIndex,
+  });
+  scriptGenStatus.textContent = `โหลดประวัติแล้ว · ${formatThaiDateTime(entry.createdAt)}`;
+  scriptGenStatus.className = "result";
+  scriptSourceText.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 generateScriptsButton?.addEventListener("click", async () => {
@@ -235,9 +530,12 @@ generateScriptsButton?.addEventListener("click", async () => {
       method: "POST",
       body: JSON.stringify({ text }),
     });
+    currentScriptHistoryId = data.historyId || "";
     renderScriptResults(data);
     const modelLabel = data.model ? ` · ${data.model}` : "";
-    scriptGenStatus.textContent = `สร้างสคริปต์สำเร็จ${modelLabel}`;
+    const savedLabel = data.historyId ? " · บันทึกประวัติแล้ว" : "";
+    scriptGenStatus.textContent = `สร้างสคริปต์สำเร็จ${modelLabel}${savedLabel}`;
+    await loadScriptHistory();
   } catch (error) {
     scriptGenError.textContent = error.message || "สร้างสคริปต์ไม่สำเร็จ";
     scriptTitlesWrap.hidden = true;
@@ -250,10 +548,55 @@ generateScriptsButton?.addEventListener("click", async () => {
 useScriptInLipsyncButton?.addEventListener("click", () => {
   if (!selectedScriptBody) return;
   scriptText.value = selectedScriptBody;
+  if (selectedScriptTitle && taskTitleInput && !taskTitleInput.value.trim()) {
+    taskTitleInput.value = selectedScriptTitle.replace(/\n+/g, " ").trim();
+  }
   switchStudioView("lipsync");
   scriptGenStatus.textContent = "ส่งสคริปต์ไปขั้นตอนที่ 1 แล้ว";
   scriptGenStatus.className = "result";
   scriptText.scrollIntoView({ behavior: "smooth", block: "center" });
+});
+
+refreshScriptHistoryButton?.addEventListener("click", () => {
+  loadScriptHistory();
+});
+
+scriptHistoryList?.addEventListener("click", async (event) => {
+  const reloadButton = event.target.closest(".reloadHistoryButton");
+  if (reloadButton) {
+    const id = reloadButton.dataset.scriptHistoryId;
+    const entry = latestScriptHistory.find((item) => item.id === id);
+    if (!entry) {
+      if (scriptHistoryError) scriptHistoryError.textContent = "หาประวัติสคริปต์ไม่เจอ";
+      return;
+    }
+    if (scriptHistoryError) scriptHistoryError.textContent = "";
+    setBusy(reloadButton, true, "โหลดกลับ");
+    try {
+      const fresh = await request(`/api/scripts/history/${encodeURIComponent(id)}`);
+      await loadScriptHistoryIntoForm(fresh);
+    } catch (error) {
+      if (scriptHistoryError) scriptHistoryError.textContent = error.message;
+    } finally {
+      setBusy(reloadButton, false, "โหลดกลับ");
+    }
+    return;
+  }
+
+  const deleteButton = event.target.closest(".deleteHistoryButton");
+  if (!deleteButton) return;
+  const id = deleteButton.dataset.scriptHistoryId;
+  if (!id) return;
+  if (scriptHistoryError) scriptHistoryError.textContent = "";
+  setBusy(deleteButton, true, "ลบ");
+  try {
+    await request(`/api/scripts/history/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (currentScriptHistoryId === id) currentScriptHistoryId = "";
+    await loadScriptHistory();
+  } catch (error) {
+    if (scriptHistoryError) scriptHistoryError.textContent = error.message;
+    setBusy(deleteButton, false, "ลบ");
+  }
 });
 
 function syncBurnOptionFields() {
@@ -268,8 +611,12 @@ function syncBurnOptionFields() {
   if (subtitleRow) subtitleRow.classList.toggle("is-disabled", !wantSubtitle);
   if (zoomRow) zoomRow.classList.toggle("is-disabled", !wantZoom);
   if (subtitleStyleWrap) subtitleStyleWrap.classList.toggle("is-disabled", !wantSubtitle);
+  if (titleStyleWrap) titleStyleWrap.classList.toggle("is-disabled", !wantTitle);
+  if (titleTransformWrap) titleTransformWrap.classList.toggle("is-disabled", !wantTitle);
   if (titleFieldWrap) titleFieldWrap.style.opacity = wantTitle ? "1" : "0.45";
   if (titleColorWrap) titleColorWrap.style.opacity = wantTitle ? "1" : "0.45";
+  if (titleStyleWrap) titleStyleWrap.style.opacity = wantTitle ? "1" : "0.45";
+  if (titleTransformWrap) titleTransformWrap.style.opacity = wantTitle ? "1" : "0.45";
   if (instituteFieldWrap) instituteFieldWrap.style.opacity = wantInstituteText ? "1" : "0.45";
   if (subtitleStyleWrap) subtitleStyleWrap.style.opacity = wantSubtitle ? "1" : "0.45";
   if (subtitleHint) subtitleHint.style.opacity = wantSubtitle ? "1" : "0.45";
@@ -277,12 +624,167 @@ function syncBurnOptionFields() {
   if (zoomHint) zoomHint.style.opacity = wantZoom ? "1" : "0.45";
   subtitleTitle.disabled = !wantTitle;
   titleColor.disabled = !wantTitle;
+  if (titleFontSize) titleFontSize.disabled = !wantTitle;
+  if (previewTitleButton) previewTitleButton.disabled = !wantTitle;
+  for (const btn of [
+    titleBarShrink,
+    titleBarExpand,
+    titleMoveLeft,
+    titleMoveRight,
+    titleMoveUp,
+    titleMoveDown,
+    titleTransformReset,
+  ]) {
+    if (btn) btn.disabled = !wantTitle;
+  }
   instituteText.disabled = !wantInstituteText;
   subtitleColor.disabled = !wantSubtitle;
   subtitleSize.disabled = !wantSubtitle;
   subtitleFont.disabled = !wantSubtitle;
   zoomPercent.disabled = !wantZoom;
 }
+
+function syncTitleFontSizeLabel() {
+  if (!titleFontSize || !titleFontSizeValue) return;
+  titleFontSizeValue.textContent = String(titleFontSize.value);
+}
+
+function persistTitleFontSize() {
+  if (!titleFontSize) return;
+  localStorage.setItem("step4TitleFontSize", String(titleFontSize.value));
+}
+
+(function restoreTitleFontSize() {
+  if (!titleFontSize) return;
+  const saved = parseInt(localStorage.getItem("step4TitleFontSize") || "", 10);
+  if (Number.isFinite(saved) && saved >= 22 && saved <= 56) {
+    titleFontSize.value = String(saved);
+  }
+  syncTitleFontSizeLabel();
+})();
+
+titleFontSize?.addEventListener("input", () => {
+  syncTitleFontSizeLabel();
+  persistTitleFontSize();
+});
+
+const TITLE_BAR_SCALE_MIN = 0.55;
+const TITLE_BAR_SCALE_MAX = 1.08;
+const TITLE_BAR_SCALE_STEP = 0.05;
+const TITLE_OFFSET_X_MIN = -45;
+const TITLE_OFFSET_X_MAX = 45;
+const TITLE_OFFSET_Y_MIN = -15;
+const TITLE_OFFSET_Y_MAX = 55;
+const TITLE_OFFSET_STEP = 2;
+
+const titleTransformState = {
+  barScale: 1,
+  offsetX: 0,
+  offsetY: 0,
+};
+
+function clampNumber(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function roundToStep(value, step) {
+  return Math.round(value / step) * step;
+}
+
+function formatTitleBarScale(scale) {
+  return `${Math.round(scale * 100)}%`;
+}
+
+function formatTitleOffset(value) {
+  const n = Math.round(value * 10) / 10;
+  return n > 0 ? `+${n}` : String(n);
+}
+
+function syncTitleTransformLabels() {
+  if (titleBarScaleValue) titleBarScaleValue.textContent = formatTitleBarScale(titleTransformState.barScale);
+  if (titleOffsetXValue) titleOffsetXValue.textContent = formatTitleOffset(titleTransformState.offsetX);
+  if (titleOffsetYValue) titleOffsetYValue.textContent = formatTitleOffset(titleTransformState.offsetY);
+}
+
+function persistTitleTransform() {
+  localStorage.setItem("step4TitleBarScale", String(titleTransformState.barScale));
+  localStorage.setItem("step4TitleOffsetX", String(titleTransformState.offsetX));
+  localStorage.setItem("step4TitleOffsetY", String(titleTransformState.offsetY));
+}
+
+function appendTitleTransformFields(form) {
+  form.set("titleBarScale", String(titleTransformState.barScale));
+  form.set("titleOffsetX", String(titleTransformState.offsetX));
+  form.set("titleOffsetY", String(titleTransformState.offsetY));
+}
+
+function setTitleBarScale(next) {
+  titleTransformState.barScale = clampNumber(
+    Math.round(roundToStep(next, TITLE_BAR_SCALE_STEP) * 100) / 100,
+    TITLE_BAR_SCALE_MIN,
+    TITLE_BAR_SCALE_MAX
+  );
+  syncTitleTransformLabels();
+  persistTitleTransform();
+}
+
+function setTitleOffsetX(next) {
+  titleTransformState.offsetX = clampNumber(roundToStep(next, TITLE_OFFSET_STEP), TITLE_OFFSET_X_MIN, TITLE_OFFSET_X_MAX);
+  syncTitleTransformLabels();
+  persistTitleTransform();
+}
+
+function setTitleOffsetY(next) {
+  titleTransformState.offsetY = clampNumber(roundToStep(next, TITLE_OFFSET_STEP), TITLE_OFFSET_Y_MIN, TITLE_OFFSET_Y_MAX);
+  syncTitleTransformLabels();
+  persistTitleTransform();
+}
+
+function resetTitleTransform() {
+  titleTransformState.barScale = 1;
+  titleTransformState.offsetX = 0;
+  titleTransformState.offsetY = 0;
+  syncTitleTransformLabels();
+  persistTitleTransform();
+}
+
+(function restoreTitleTransform() {
+  const savedScale = parseFloat(localStorage.getItem("step4TitleBarScale") || "");
+  const savedX = parseFloat(localStorage.getItem("step4TitleOffsetX") || "");
+  const savedY = parseFloat(localStorage.getItem("step4TitleOffsetY") || "");
+  if (Number.isFinite(savedScale)) {
+    titleTransformState.barScale = clampNumber(savedScale, TITLE_BAR_SCALE_MIN, TITLE_BAR_SCALE_MAX);
+  }
+  if (Number.isFinite(savedX)) {
+    titleTransformState.offsetX = clampNumber(savedX, TITLE_OFFSET_X_MIN, TITLE_OFFSET_X_MAX);
+  }
+  if (Number.isFinite(savedY)) {
+    titleTransformState.offsetY = clampNumber(savedY, TITLE_OFFSET_Y_MIN, TITLE_OFFSET_Y_MAX);
+  }
+  syncTitleTransformLabels();
+})();
+
+titleBarShrink?.addEventListener("click", () => {
+  setTitleBarScale(titleTransformState.barScale - TITLE_BAR_SCALE_STEP);
+});
+titleBarExpand?.addEventListener("click", () => {
+  setTitleBarScale(titleTransformState.barScale + TITLE_BAR_SCALE_STEP);
+});
+titleMoveLeft?.addEventListener("click", () => {
+  setTitleOffsetX(titleTransformState.offsetX - TITLE_OFFSET_STEP);
+});
+titleMoveRight?.addEventListener("click", () => {
+  setTitleOffsetX(titleTransformState.offsetX + TITLE_OFFSET_STEP);
+});
+titleMoveUp?.addEventListener("click", () => {
+  setTitleOffsetY(titleTransformState.offsetY - TITLE_OFFSET_STEP);
+});
+titleMoveDown?.addEventListener("click", () => {
+  setTitleOffsetY(titleTransformState.offsetY + TITLE_OFFSET_STEP);
+});
+titleTransformReset?.addEventListener("click", () => {
+  resetTitleTransform();
+});
 
 includeTitle.addEventListener("change", syncBurnOptionFields);
 includeSubtitle.addEventListener("change", syncBurnOptionFields);
@@ -322,6 +824,61 @@ function fillTitleFromSelectedVideo() {
 
 subtitleVideoFile.addEventListener("change", fillTitleFromSelectedVideo);
 
+previewTitleButton?.addEventListener("click", async () => {
+  errorText.textContent = "";
+  subtitleResult.textContent = "";
+  subtitleResult.className = "result";
+
+  const titleText = subtitleTitle.value.replace(/^\s+|\s+$/g, "");
+  if (!titleText) {
+    subtitleResult.textContent = "กรุณากรอกชื่อเรื่องก่อนพรีวิว";
+    subtitleResult.className = "result error";
+    return;
+  }
+
+  setBusy(previewTitleButton, true, "กำลังพรีวิว...");
+  try {
+    const form = new FormData();
+    form.set("title", titleText);
+    form.set("titleColor", titleColor.value);
+    form.set("titleFontSize", titleFontSize?.value || "34");
+    appendTitleTransformFields(form);
+    const videoFile = subtitleVideoFile.files?.[0];
+    if (videoFile) {
+      form.set("video", videoFile);
+    }
+
+    const response = await fetch(`${apiBaseUrl()}/api/preview-title`, {
+      method: "POST",
+      body: form,
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || "พรีวิวชื่อเรื่องไม่สำเร็จ");
+    }
+
+    const blob = await response.blob();
+    if (titlePreview?._objectUrl) URL.revokeObjectURL(titlePreview._objectUrl);
+    const objectUrl = URL.createObjectURL(blob);
+    if (titlePreview) {
+      titlePreview._objectUrl = objectUrl;
+      titlePreview.src = objectUrl;
+    }
+    if (titlePreviewWrap) titlePreviewWrap.hidden = false;
+
+    const usedVideo = Boolean(videoFile);
+    subtitleResult.textContent = usedVideo
+      ? "พรีวิวชื่อเรื่องบนเฟรมจากวิดีโอขั้นตอนที่ 4 แล้ว — ปรับขนาด/ตำแหน่งได้แล้วกดพรีวิวซ้ำ หรือเริ่มเบิร์น"
+      : "พรีวิวบนเฟรมตัวอย่าง (ยังไม่ได้อัปโหลดวิดีโอ) — อัปโหลด MP4 แล้วพรีวิวอีกครั้งจะตรงกับคลิปจริง";
+    subtitleResult.className = "result";
+  } catch (error) {
+    subtitleResult.textContent = error.message;
+    subtitleResult.className = "result error";
+  } finally {
+    setBusy(previewTitleButton, false, "พรีวิวชื่อเรื่อง");
+  }
+});
+
 let generatedAudioBlob = null;
 let generatedAudioDuration = null;
 let step4VideoBlob = null;
@@ -330,7 +887,11 @@ let step6VideoBlob = null;
 let step6VideoFilename = "";
 let latestCoverBlob = null;
 let latestCoverFilename = "";
+let step6IntroBusy = false;
+let step6ResultObjectUrl = "";
 let latestTasks = [];
+let currentDraftTaskId = "";
+let audioObjectUrl = "";
 const selectedTaskIds = new Set();
 
 const DEFAULT_API_BASE_URL = window.location.origin.includes("localhost") || window.location.origin.includes("127.0.0.1")
@@ -398,11 +959,34 @@ function statusClass(status) {
   if (normalized === "downloaded" || normalized === "success") return "status downloaded";
   if (normalized === "error" || normalized === "failed" || normalized === "expired") return "status failed";
   if (normalized === "running" || normalized === "processing") return "status running";
+  if (normalized === "draft") return "status draft";
   return "status pending";
 }
 
 function isDownloadable(task) {
   return Boolean(task?.downloadUrl) && ["downloaded", "success"].includes(String(task.status || "").toLowerCase());
+}
+
+function isReloadable(task) {
+  return Boolean(String(task?.script || "").trim() || String(task?.title || "").trim() || task?.audioUrl || task?.hasAudio);
+}
+
+function setAudioFromBlob(blob, hint) {
+  if (audioObjectUrl) {
+    URL.revokeObjectURL(audioObjectUrl);
+    audioObjectUrl = "";
+  }
+  generatedAudioBlob = blob || null;
+  generatedAudioDuration = null;
+  if (!blob) {
+    audioPlayer.removeAttribute("src");
+    audioPlayer.load();
+    audioHint.textContent = hint || "ยังไม่มีไฟล์เสียง";
+    return;
+  }
+  audioObjectUrl = URL.createObjectURL(blob);
+  audioPlayer.src = audioObjectUrl;
+  audioHint.textContent = hint || "มีไฟล์เสียงแล้ว";
 }
 
 function timeValue(task) {
@@ -433,7 +1017,9 @@ async function request(path, options = {}) {
   }
 
   if (!response.ok) {
-    throw new Error(payload.error || `Request failed (${response.status}).`);
+    const err = new Error(payload.error || `Request failed (${response.status}).`);
+    if (payload.draftTaskId) err.draftTaskId = payload.draftTaskId;
+    throw err;
   }
   return payload;
 }
@@ -454,7 +1040,10 @@ function renderRows(tasks) {
     .filter((task) => String(task.status || "").toLowerCase() !== "hidden")
     .sort((first, second) => timeValue(second) - timeValue(first));
   const downloadableTasks = visibleTasks.filter((task) => isDownloadable(task));
-  const active = visibleTasks.filter((task) => !isDownloadable(task)).length;
+  const active = visibleTasks.filter((task) => {
+    const status = String(task.status || "").toLowerCase();
+    return !isDownloadable(task) && status !== "draft" && status !== "failed" && status !== "expired";
+  }).length;
   activeCount.textContent = active;
   downloadedCount.textContent = downloadableTasks.length;
   selectAllCheckbox.disabled = downloadableTasks.length === 0;
@@ -479,6 +1068,7 @@ function renderRows(tasks) {
         </div>
         <div class="historyActions">
           <div class="historyTime">${escapeHtml(task.updatedAt || "-")}</div>
+          ${isReloadable(task) ? `<button class="reloadHistoryButton" data-task-id="${escapeHtml(task.taskId)}" type="button">โหลดกลับ</button>` : ""}
           ${isDownloadable(task) ? `<button class="downloadHistoryButton" data-download-url="${escapeHtml(task.downloadUrl)}" data-file-name="${escapeHtml(task.finalName || task.fileName || "video.mp4")}" type="button">ดาวน์โหลด</button>` : ""}
           <button class="deleteHistoryButton" data-task-id="${escapeHtml(task.taskId)}" type="button">ลบ</button>
         </div>
@@ -493,8 +1083,12 @@ function renderRows(tasks) {
           <dd>${escapeHtml(task.finalName || task.fileName || "ตั้งชื่อเป็นวันที่+ตัวอักษร+ชื่องานอัตโนมัติ")}</dd>
         </div>
         <div>
+          <dt>สคริปต์ / เสียง</dt>
+          <dd>${task.hasScript || String(task.script || "").trim() ? "มีสคริปต์" : "ไม่มีสคริปต์"}${task.hasAudio || task.audioUrl ? " · มีเสียง" : " · ไม่มีเสียง"}</dd>
+        </div>
+        <div>
           <dt>ไฟล์ในเครื่อง</dt>
-          <dd class="urlCell">${isDownloadable(task) ? `<a href="${escapeHtml(task.downloadUrl)}" data-download-url="${escapeHtml(task.downloadUrl)}" data-file-name="${escapeHtml(task.finalName || task.fileName || "video.mp4")}" class="downloadLink">ดาวน์โหลดไฟล์</a>` : (String(task.status).toLowerCase() === "expired" ? "ไม่มีไฟล์ในเครื่อง (งานหมดอายุบน RunningHub)" : "รอไฟล์เสร็จ")}</dd>
+          <dd class="urlCell">${isDownloadable(task) ? `<a href="${escapeHtml(task.downloadUrl)}" data-download-url="${escapeHtml(task.downloadUrl)}" data-file-name="${escapeHtml(task.finalName || task.fileName || "video.mp4")}" class="downloadLink">ดาวน์โหลดไฟล์</a>` : (String(task.status).toLowerCase() === "expired" ? "ไม่มีไฟล์ในเครื่อง (งานหมดอายุบน RunningHub)" : (String(task.status).toLowerCase() === "draft" ? "แบบร่าง — กดโหลดกลับเพื่อใช้ใหม่" : "รอไฟล์เสร็จ"))}</dd>
         </div>
       </dl>
     </article>
@@ -535,14 +1129,49 @@ async function confirmRunningHubOnSite(taskId) {
 
 function clearSubmittedForm() {
   scriptText.value = "";
-  generatedAudioBlob = null;
-  generatedAudioDuration = null;
-  audioPlayer.removeAttribute("src");
-  audioPlayer.load();
-  audioHint.textContent = "ยังไม่มีไฟล์เสียง";
+  setAudioFromBlob(null, "ยังไม่มีไฟล์เสียง");
   imageFile.value = "";
   taskTitleInput.value = "";
+  currentDraftTaskId = "";
   updateLipsyncReady();
+}
+
+async function loadTaskIntoForm(task) {
+  const script = String(task.script || "").trim();
+  const title = String(task.title || "").trim();
+  const voiceId = String(task.voiceId || "").trim();
+
+  if (script) scriptText.value = script;
+  if (title) {
+    taskTitleInput.value = title;
+    if (subtitleTitle && !subtitleTitle.value.trim()) subtitleTitle.value = title;
+    if (coverTitle && !coverTitle.value.trim()) coverTitle.value = title;
+  }
+  if (voiceId) voiceInput.value = voiceId;
+
+  const taskId = String(task.taskId || task.id || "").trim();
+  currentDraftTaskId = taskId.startsWith("draft-") ? taskId : "";
+
+  const audioUrl = task.audioUrl || (task.hasAudio && taskId ? `/api/tasks/${encodeURIComponent(taskId)}/audio` : "");
+  if (audioUrl) {
+    const response = await fetch(absoluteDownloadUrl(audioUrl));
+    if (!response.ok) {
+      throw new Error("โหลดไฟล์เสียงจากประวัติไม่สำเร็จ");
+    }
+    const blob = await response.blob();
+    setAudioFromBlob(blob, "โหลดเสียงจากประวัติแล้ว พร้อมส่ง RunningHub ใหม่ได้");
+  } else {
+    setAudioFromBlob(null, script
+      ? "มีสคริปต์แล้ว แต่ยังไม่มีไฟล์เสียงในประวัติ — กดสร้างเสียงใหม่"
+      : "ยังไม่มีไฟล์เสียง");
+  }
+
+  updateLipsyncReady();
+  switchStudioView("lipsync");
+  scriptText.scrollIntoView({ behavior: "smooth", block: "center" });
+  taskResult.textContent = script
+    ? `โหลดกลับแล้ว: ${title || taskId}`
+    : `โหลดชื่องานแล้ว (งานเก่าไม่มีสคริปต์เก็บไว้): ${title || taskId}`;
 }
 
 async function loadTasks() {
@@ -649,6 +1278,26 @@ historyList.addEventListener("click", async (event) => {
     return;
   }
 
+  const reloadButton = event.target.closest(".reloadHistoryButton");
+  if (reloadButton) {
+    const taskId = reloadButton.dataset.taskId;
+    const task = latestTasks.find((entry) => entry.taskId === taskId || entry.id === taskId);
+    if (!task) {
+      errorText.textContent = "หาประวัติงานนี้ไม่เจอ";
+      return;
+    }
+    errorText.textContent = "";
+    setBusy(reloadButton, true, "โหลดกลับ");
+    try {
+      await loadTaskIntoForm(task);
+    } catch (error) {
+      errorText.textContent = error.message;
+    } finally {
+      setBusy(reloadButton, false, "โหลดกลับ");
+    }
+    return;
+  }
+
   const button = event.target.closest(".deleteHistoryButton");
   if (!button) return;
 
@@ -714,12 +1363,17 @@ generateButton.addEventListener("click", async () => {
         text: scriptText.value.trim(),
         apiKey: elevenApiInput.value.trim(),
         voiceId: voiceInput.value.trim(),
+        title: taskTitleInput.value.trim(),
+        draftTaskId: currentDraftTaskId || undefined,
       }),
     });
-    generatedAudioBlob = base64ToBlob(payload.audioBase64, payload.mimeType || "audio/mpeg");
-    audioPlayer.src = URL.createObjectURL(generatedAudioBlob);
-    audioHint.textContent = "สร้างเสียงเรียบร้อย กด play เพื่อตรวจฟังก่อนส่ง";
+    if (payload.draftTaskId) currentDraftTaskId = payload.draftTaskId;
+    setAudioFromBlob(
+      base64ToBlob(payload.audioBase64, payload.mimeType || "audio/mpeg"),
+      "สร้างเสียงเรียบร้อย กด play เพื่อตรวจฟังก่อนส่ง (บันทึกในประวัติแล้ว)"
+    );
     updateLipsyncReady();
+    await loadTasks();
   } catch (error) {
     errorText.textContent = error.message;
   } finally {
@@ -753,14 +1407,18 @@ startLipsyncButton.addEventListener("click", async () => {
     form.set("runninghubApiKey", runninghubApiInput.value.trim());
     form.set("appId", appIdInput.value.trim());
     form.set("title", title);
+    form.set("script", scriptText.value.trim());
+    form.set("voiceId", voiceInput.value.trim());
     form.set("frames", String(frames));
     form.set("longestSide", String(longestSideInput?.value || "1280"));
+    if (currentDraftTaskId) form.set("draftTaskId", currentDraftTaskId);
 
     const payload = await request("/api/lipsync", {
       method: "POST",
       body: form,
     });
     taskResult.textContent = `taskId: ${payload.taskId}`;
+    currentDraftTaskId = "";
 
     if (payload.accepted) {
       showRunningHubBanner(payload);
@@ -781,6 +1439,8 @@ startLipsyncButton.addEventListener("click", async () => {
     await loadTasks();
   } catch (error) {
     errorText.textContent = error.message;
+    if (error.draftTaskId) currentDraftTaskId = error.draftTaskId;
+    await loadTasks().catch(() => {});
   } finally {
     setBusy(startLipsyncButton, false, "ส่งเข้า RunningHub");
     updateLipsyncReady();
@@ -815,7 +1475,7 @@ burnSubtitleButton.addEventListener("click", async () => {
   const titleText = subtitleTitle.value.replace(/^\s+|\s+$/g, "");
   const instituteTextVal = instituteText.value.replace(/^\s+|\s+$/g, "");
   const zoomPercentVal = Number(zoomPercent.value);
-  const zoomPercentSafe = Number.isFinite(zoomPercentVal) ? Math.min(300, Math.max(100, zoomPercentVal)) : 125;
+  const zoomPercentSafe = Number.isFinite(zoomPercentVal) ? Math.min(300, Math.max(100, zoomPercentVal)) : 150;
   
   if (!videoFile) {
     subtitleResult.textContent = "กรุณาเลือกไฟล์วิดีโอก่อน";
@@ -861,9 +1521,12 @@ burnSubtitleButton.addEventListener("click", async () => {
     form.set("includeBrandText", wantBrandText ? "1" : "0");
     form.set("includeInstituteText", wantInstituteText ? "1" : "0");
     form.set("instituteText", wantInstituteText ? instituteTextVal : "");
+    // Always send both fields (do not rely on enabled inputs) so the server can apply static zoom.
     form.set("includeZoom", wantZoom ? "1" : "0");
-    form.set("zoomPercent", String(zoomPercentSafe || 125));
+    form.set("zoomPercent", String(wantZoom ? zoomPercentSafe : 100));
     form.set("titleColor", titleColor.value);
+    form.set("titleFontSize", titleFontSize?.value || "34");
+    appendTitleTransformFields(form);
     form.set("color", subtitleColor.value);
     form.set("size", subtitleSize.value);
     form.set("font", subtitleFont.value);
@@ -896,6 +1559,14 @@ burnSubtitleButton.addEventListener("click", async () => {
       throw new Error(errJson.error || "เกิดข้อผิดพลาดในการรัน FFmpeg ใส่ซับไตเติล");
     }
     
+    const zoomAppliedHeader = response.headers.get("X-Burn-Zoom");
+    const zoomApplied =
+      zoomAppliedHeader && zoomAppliedHeader !== "off"
+        ? Number(zoomAppliedHeader)
+        : wantZoom && zoomPercentSafe > 100
+          ? zoomPercentSafe
+          : 0;
+
     const blob = await response.blob();
     const downloadUrl = URL.createObjectURL(blob);
     
@@ -912,7 +1583,13 @@ burnSubtitleButton.addEventListener("click", async () => {
     step4VideoFilename = filename;
     updateIntroVideoHint();
 
-    subtitleResult.textContent = "ใส่ชื่อเรื่อง / ซับไตเติลสำเร็จและดาวน์โหลดแล้ว! ไปขั้นตอนที่ 5 สร้างรูปหน้าปก แล้วไปขั้นตอนที่ 6 แปะรูปนำหน้าคลิปได้เลย";
+    const zoomNote = zoomApplied > 100
+      ? ` (ซูมพื้นหลัง ${zoomApplied}% ทั้งคลิป)`
+      : wantZoom
+        ? " (เปิดซูมไว้แต่ระดับต้องมากกว่า 100%)"
+        : "";
+    subtitleResult.textContent =
+      `ใส่ชื่อเรื่อง / ซับไตเติลสำเร็จและดาวน์โหลดแล้ว${zoomNote}! ไปขั้นตอนที่ 5 สร้างรูปหน้าปก แล้วไปขั้นตอนที่ 6 แปะรูปนำหน้าคลิปได้เลย`;
   } catch (error) {
     subtitleResult.textContent = error.message;
     subtitleResult.className = "result error";
@@ -983,18 +1660,141 @@ function clearStep6PulledVideo() {
   step6VideoFilename = "";
 }
 
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function setStep6Status(el, text, state = "idle") {
+  if (!el) return;
+  el.textContent = text;
+  el.dataset.state = state;
+}
+
+function syncIntroVideoSourcePanels() {
+  const useUpload = Boolean(introVideoSourceUpload?.checked);
+  if (introVideoSourceStep4Panel) introVideoSourceStep4Panel.hidden = useUpload;
+  if (introVideoSourceUploadPanel) introVideoSourceUploadPanel.hidden = !useUpload;
+}
+
+function syncIntroCoverAvailability() {
+  const ready = Boolean(latestCoverBlob);
+  if (introCoverStatus) {
+    introCoverStatus.textContent = ready
+      ? `มีรูปหน้าปกจากขั้นตอนที่ 5 พร้อมใช้${latestCoverFilename ? ` (${latestCoverFilename})` : ""}`
+      : "ยังไม่มีรูปหน้าปกจากขั้นตอนที่ 5";
+    introCoverStatus.dataset.state = ready ? "ready" : "idle";
+  }
+  if (useStep5CoverButton) useStep5CoverButton.disabled = !ready;
+}
+
+function syncIntroImageMeta() {
+  const file = introImageFile?.files?.[0];
+  if (!file) {
+    if (introImageMeta) introImageMeta.hidden = true;
+    if (introImageThumb) {
+      if (introImageThumb._objectUrl) {
+        URL.revokeObjectURL(introImageThumb._objectUrl);
+        introImageThumb._objectUrl = "";
+      }
+      introImageThumb.removeAttribute("src");
+      introImageThumb.hidden = true;
+    }
+    if (introImageName) introImageName.textContent = "";
+    if (introImageSize) introImageSize.textContent = "";
+    return;
+  }
+
+  if (introImageName) introImageName.textContent = file.name;
+  if (introImageSize) introImageSize.textContent = formatFileSize(file.size);
+  if (introImageMeta) introImageMeta.hidden = false;
+
+  if (introImageThumb && file.type.startsWith("image/")) {
+    if (introImageThumb._objectUrl) URL.revokeObjectURL(introImageThumb._objectUrl);
+    const url = URL.createObjectURL(file);
+    introImageThumb._objectUrl = url;
+    introImageThumb.src = url;
+    introImageThumb.hidden = false;
+  }
+}
+
+function syncIntroVideoMeta() {
+  const uploaded = introVideoFile?.files?.[0];
+  const name = uploaded?.name || (step6VideoBlob ? (step6VideoFilename || "subtitled-video.mp4") : "");
+  if (!name) {
+    if (introVideoMeta) introVideoMeta.hidden = true;
+    if (introVideoName) introVideoName.textContent = "";
+    return;
+  }
+  if (introVideoName) introVideoName.textContent = name;
+  if (introVideoMeta) introVideoMeta.hidden = false;
+}
+
+function syncStep6Ui({ resultState } = {}) {
+  const hasImage = Boolean(introImageFile?.files?.[0]);
+  const hasVideo = Boolean(introVideoFile?.files?.[0] || step6VideoBlob);
+
+  syncIntroCoverAvailability();
+  syncIntroImageMeta();
+  syncIntroVideoMeta();
+  syncIntroVideoSourcePanels();
+
+  if (hasImage) setStep6Status(introStatusImage, "พร้อมใช้", "ready");
+  else setStep6Status(introStatusImage, "ยังไม่ได้เลือกไฟล์", "idle");
+
+  if (hasVideo) setStep6Status(introStatusVideo, "พร้อมใช้", "ready");
+  else setStep6Status(introStatusVideo, "ยังไม่ได้เลือกไฟล์", "idle");
+
+  if (resultState === "loading") {
+    setStep6Status(introStatusResult, "กำลังสร้าง MP4", "loading");
+  } else if (resultState === "success") {
+    setStep6Status(introStatusResult, "สร้างสำเร็จ", "success");
+  } else if (resultState === "error") {
+    setStep6Status(introStatusResult, "สร้างไม่สำเร็จ", "error");
+  } else if (introStatusResult?.dataset.state === "loading" && !step6IntroBusy) {
+    setStep6Status(introStatusResult, "ยังไม่ได้เลือกไฟล์", "idle");
+  }
+
+  if (step6IntroBusy) {
+    if (introDisableReason) introDisableReason.hidden = true;
+  } else if (prependIntroButton) {
+    const canGenerate = hasImage && hasVideo;
+    prependIntroButton.disabled = !canGenerate;
+    if (introDisableReason) {
+      if (canGenerate) {
+        introDisableReason.hidden = true;
+        introDisableReason.textContent = "";
+      } else {
+        introDisableReason.hidden = false;
+        if (!hasImage && !hasVideo) {
+          introDisableReason.textContent = "ยังสร้างไม่ได้ เพราะยังไม่มีรูปนำหน้าและวิดีโอหลัก";
+        } else if (!hasImage) {
+          introDisableReason.textContent = "ยังสร้างไม่ได้ เพราะยังไม่มีรูปนำหน้า";
+        } else {
+          introDisableReason.textContent = "ยังสร้างไม่ได้ เพราะยังไม่มีวิดีโอหลัก";
+        }
+      }
+    }
+  }
+}
+
 function updateIntroVideoHint() {
   const pickedFile = introVideoFile.files?.[0];
   if (pickedFile) {
     introVideoHint.textContent = `ใช้ไฟล์ที่อัปโหลด: ${pickedFile.name}`;
+    syncStep6Ui();
     return;
   }
   if (step6VideoBlob) {
-    introVideoHint.textContent = `ดึงจากขั้นตอนที่ 4 แล้ว: ${step6VideoFilename || "subtitled-video.mp4"}`;
+    introVideoHint.textContent = `ใช้วิดีโอจากขั้นตอนที่ 4 แล้ว: ${step6VideoFilename || "subtitled-video.mp4"}`;
+    syncStep6Ui();
     return;
   }
-  const step4Ready = step4VideoBlob ? " (ขั้นตอนที่ 4 พร้อมแล้ว — กดปุ่มด้านบนเพื่อดึง)" : "";
-  introVideoHint.textContent = `ยังไม่มีไฟล์วิดีโอ — กดปุ่มดึงจากขั้นตอนที่ 4 หรืออัปโหลด MP4${step4Ready}`;
+  const step4Ready = step4VideoBlob ? " (ขั้นตอนที่ 4 พร้อมแล้ว — กดปุ่มด้านบนเพื่อใช้)" : "";
+  introVideoHint.textContent = `ยังไม่ได้เลือกวิดีโอหลัก — กดปุ่มใช้วิดีโอจากขั้นตอนที่ 4 หรืออัปโหลด MP4${step4Ready}`;
+  syncStep6Ui();
 }
 
 function suggestCoverForStep6(blob, filename) {
@@ -1004,10 +1804,143 @@ function suggestCoverForStep6(blob, filename) {
     const transfer = new DataTransfer();
     transfer.items.add(file);
     introImageFile.files = transfer.files;
+    syncStep6Ui();
   } catch (error) {
     console.warn("Could not auto-fill Step 6 intro image:", error);
   }
 }
+
+const COVER_FONT_SIZE_DEFAULT = 48;
+const COVER_FONT_SIZE_MIN = 20;
+const COVER_FONT_SIZE_MAX = 72;
+const COVER_FONT_SIZE_STEP = 1;
+const COVER_LINE_SPACING_DEFAULT = 1.35;
+const COVER_LINE_SPACING_MIN = 0.8;
+const COVER_LINE_SPACING_MAX = 2.5;
+const COVER_LINE_SPACING_STEP = 0.05;
+const COVER_OFFSET_X_DEFAULT = -10;
+const COVER_OFFSET_Y_DEFAULT = 14;
+const COVER_OFFSET_MIN = -200;
+const COVER_OFFSET_MAX = 200;
+const COVER_OFFSET_STEP = 2;
+
+function setCoverPreviewStatus(state, label) {
+  if (!coverPreviewStatus) return;
+  coverPreviewStatus.dataset.state = state || "idle";
+  coverPreviewStatus.textContent = label;
+}
+
+function syncCoverControlLabels() {
+  if (coverFontSizeValue && coverFontSize) {
+    const size = Number(coverFontSize.value);
+    coverFontSizeValue.textContent = String(Number.isFinite(size) ? size : COVER_FONT_SIZE_DEFAULT);
+  }
+  if (coverLineSpacingValue && coverLineSpacing) {
+    const spacing = Number(coverLineSpacing.value);
+    coverLineSpacingValue.textContent = Number.isFinite(spacing)
+      ? String(Number(spacing.toFixed(2)))
+      : String(COVER_LINE_SPACING_DEFAULT);
+  }
+  if (coverOffsetXValue && coverOffsetX) {
+    const offsetX = Number(coverOffsetX.value);
+    coverOffsetXValue.textContent = String(Number.isFinite(offsetX) ? offsetX : COVER_OFFSET_X_DEFAULT);
+  }
+  if (coverOffsetYValue && coverOffsetY) {
+    const offsetY = Number(coverOffsetY.value);
+    coverOffsetYValue.textContent = String(Number.isFinite(offsetY) ? offsetY : COVER_OFFSET_Y_DEFAULT);
+  }
+}
+
+function setCoverNumberInput(input, next, min, max, step) {
+  if (!input) return;
+  const value = clampNumber(roundToStep(next, step), min, max);
+  input.value = String(step < 1 ? Number(value.toFixed(2)) : value);
+  syncCoverControlLabels();
+}
+
+coverFontSizeDec?.addEventListener("click", () => {
+  setCoverNumberInput(
+    coverFontSize,
+    (Number.isFinite(Number(coverFontSize?.value)) ? Number(coverFontSize.value) : COVER_FONT_SIZE_DEFAULT) - COVER_FONT_SIZE_STEP,
+    COVER_FONT_SIZE_MIN,
+    COVER_FONT_SIZE_MAX,
+    COVER_FONT_SIZE_STEP
+  );
+});
+coverFontSizeInc?.addEventListener("click", () => {
+  setCoverNumberInput(
+    coverFontSize,
+    (Number.isFinite(Number(coverFontSize?.value)) ? Number(coverFontSize.value) : COVER_FONT_SIZE_DEFAULT) + COVER_FONT_SIZE_STEP,
+    COVER_FONT_SIZE_MIN,
+    COVER_FONT_SIZE_MAX,
+    COVER_FONT_SIZE_STEP
+  );
+});
+coverLineSpacingDec?.addEventListener("click", () => {
+  setCoverNumberInput(
+    coverLineSpacing,
+    (Number.isFinite(Number(coverLineSpacing?.value)) ? Number(coverLineSpacing.value) : COVER_LINE_SPACING_DEFAULT) - COVER_LINE_SPACING_STEP,
+    COVER_LINE_SPACING_MIN,
+    COVER_LINE_SPACING_MAX,
+    COVER_LINE_SPACING_STEP
+  );
+});
+coverLineSpacingInc?.addEventListener("click", () => {
+  setCoverNumberInput(
+    coverLineSpacing,
+    (Number.isFinite(Number(coverLineSpacing?.value)) ? Number(coverLineSpacing.value) : COVER_LINE_SPACING_DEFAULT) + COVER_LINE_SPACING_STEP,
+    COVER_LINE_SPACING_MIN,
+    COVER_LINE_SPACING_MAX,
+    COVER_LINE_SPACING_STEP
+  );
+});
+coverMoveLeft?.addEventListener("click", () => {
+  setCoverNumberInput(
+    coverOffsetX,
+    (Number.isFinite(Number(coverOffsetX?.value)) ? Number(coverOffsetX.value) : COVER_OFFSET_X_DEFAULT) - COVER_OFFSET_STEP,
+    COVER_OFFSET_MIN,
+    COVER_OFFSET_MAX,
+    COVER_OFFSET_STEP
+  );
+});
+coverMoveRight?.addEventListener("click", () => {
+  setCoverNumberInput(
+    coverOffsetX,
+    (Number.isFinite(Number(coverOffsetX?.value)) ? Number(coverOffsetX.value) : COVER_OFFSET_X_DEFAULT) + COVER_OFFSET_STEP,
+    COVER_OFFSET_MIN,
+    COVER_OFFSET_MAX,
+    COVER_OFFSET_STEP
+  );
+});
+coverMoveUp?.addEventListener("click", () => {
+  setCoverNumberInput(
+    coverOffsetY,
+    (Number.isFinite(Number(coverOffsetY?.value)) ? Number(coverOffsetY.value) : COVER_OFFSET_Y_DEFAULT) - COVER_OFFSET_STEP,
+    COVER_OFFSET_MIN,
+    COVER_OFFSET_MAX,
+    COVER_OFFSET_STEP
+  );
+});
+coverMoveDown?.addEventListener("click", () => {
+  setCoverNumberInput(
+    coverOffsetY,
+    (Number.isFinite(Number(coverOffsetY?.value)) ? Number(coverOffsetY.value) : COVER_OFFSET_Y_DEFAULT) + COVER_OFFSET_STEP,
+    COVER_OFFSET_MIN,
+    COVER_OFFSET_MAX,
+    COVER_OFFSET_STEP
+  );
+});
+coverPositionReset?.addEventListener("click", () => {
+  if (coverOffsetX) coverOffsetX.value = String(COVER_OFFSET_X_DEFAULT);
+  if (coverOffsetY) coverOffsetY.value = String(COVER_OFFSET_Y_DEFAULT);
+  syncCoverControlLabels();
+});
+
+coverFontSize?.addEventListener("input", syncCoverControlLabels);
+coverLineSpacing?.addEventListener("input", syncCoverControlLabels);
+coverOffsetX?.addEventListener("input", syncCoverControlLabels);
+coverOffsetY?.addEventListener("input", syncCoverControlLabels);
+syncCoverControlLabels();
 
 pullCoverTitleButton?.addEventListener("click", () => {
   syncCoverTitleFromStep4({ force: true });
@@ -1061,10 +1994,12 @@ generateCoverButton?.addEventListener("click", async () => {
   if (!titleText) {
     coverResult.textContent = "กรุณาใส่ชื่อเรื่องหน้าปก หรือดึงจากขั้นตอนที่ 4";
     coverResult.className = "result error";
+    setCoverPreviewStatus("error", "สร้างไม่สำเร็จ");
     return;
   }
 
   setBusy(generateCoverButton, true, "กำลังสร้างรูปหน้าปก...");
+  setCoverPreviewStatus("loading", "กำลังสร้างรูป");
   try {
     const baseUrl = apiBaseUrl();
     const response = await fetch(`${baseUrl}/api/covers`, {
@@ -1098,15 +2033,19 @@ generateCoverButton?.addEventListener("click", async () => {
     const filename = data.filename || `${(data.cleanTitle || "cover").replace(/\s+/g, "-")}.png`;
     latestCoverBlob = blob;
     latestCoverFilename = filename;
+    syncIntroCoverAvailability();
 
     if (coverPreview._objectUrl) URL.revokeObjectURL(coverPreview._objectUrl);
     const objectUrl = URL.createObjectURL(blob);
     coverPreview._objectUrl = objectUrl;
     coverPreview.src = objectUrl;
-    coverPreviewWrap.hidden = false;
+    coverPreview.hidden = false;
+    if (coverPreviewEmpty) coverPreviewEmpty.hidden = true;
+    if (coverPreviewWrap) coverPreviewWrap.hidden = false;
 
     coverDownloadLink.href = objectUrl;
     coverDownloadLink.download = filename;
+    coverDownloadLink.hidden = false;
 
     const engineLabel = data.engine === "openai"
       ? "ใช้ OpenAI Images API (gpt-image-1)"
@@ -1118,8 +2057,10 @@ generateCoverButton?.addEventListener("click", async () => {
 
     suggestCoverForStep6(blob, filename);
 
+    setCoverPreviewStatus("success", "สร้างสำเร็จ");
     coverResult.textContent = "สร้างรูปหน้าปกสำเร็จแล้ว — ดูตัวอย่างด้านบน หรือไปขั้นตอนที่ 6 (ระบบใส่รูปนำหน้าให้อัตโนมัติแล้ว)";
   } catch (error) {
+    setCoverPreviewStatus("error", "สร้างไม่สำเร็จ");
     coverResult.textContent = error.message;
     coverResult.className = "result error";
   } finally {
@@ -1132,17 +2073,46 @@ pullStep4VideoButton.addEventListener("click", () => {
   introResult.className = "result";
   if (!step4VideoBlob) {
     introVideoHint.textContent = "ยังไม่มีผลลัพธ์จากขั้นตอนที่ 4 — ทำขั้นตอนที่ 4 ให้เสร็จก่อน";
+    syncStep6Ui();
     return;
   }
   introVideoFile.value = "";
   step6VideoBlob = step4VideoBlob;
   step6VideoFilename = step4VideoFilename;
+  if (introVideoSourceStep4) introVideoSourceStep4.checked = true;
   updateIntroVideoHint();
 });
 
 introVideoFile.addEventListener("change", () => {
   clearStep6PulledVideo();
+  if (introVideoSourceUpload) introVideoSourceUpload.checked = true;
   updateIntroVideoHint();
+});
+
+introImageFile?.addEventListener("change", () => {
+  syncStep6Ui();
+});
+
+useStep5CoverButton?.addEventListener("click", () => {
+  if (!latestCoverBlob) {
+    syncIntroCoverAvailability();
+    return;
+  }
+  suggestCoverForStep6(latestCoverBlob, latestCoverFilename || "cover.png");
+});
+
+introVideoSourceStep4?.addEventListener("change", () => {
+  syncIntroVideoSourcePanels();
+});
+
+introVideoSourceUpload?.addEventListener("change", () => {
+  syncIntroVideoSourcePanels();
+});
+
+introDownloadButton?.addEventListener("click", (event) => {
+  if (!step6ResultObjectUrl || introDownloadButton.hidden) {
+    event.preventDefault();
+  }
 });
 
 prependIntroButton.addEventListener("click", async () => {
@@ -1158,14 +2128,26 @@ prependIntroButton.addEventListener("click", async () => {
       ? "กรุณาเลือกรูปนำหน้าก่อน (หรือสร้างรูปในขั้นตอนที่ 5 อีกครั้ง)"
       : "กรุณาเลือกรูปนำหน้าก่อน";
     introResult.className = "result error";
+    syncStep6Ui({ resultState: "error" });
     return;
   }
   if (!video && !step6VideoBlob) {
-    introResult.textContent = "กรุณาดึง MP4 จากขั้นตอนที่ 4 หรืออัปโหลดไฟล์ MP4 เอง";
+    introResult.textContent = "กรุณาใช้วิดีโอจากขั้นตอนที่ 4 หรืออัปโหลดไฟล์ MP4 เอง";
     introResult.className = "result error";
+    syncStep6Ui({ resultState: "error" });
     return;
   }
 
+  step6IntroBusy = true;
+  if (introDownloadButton) {
+    introDownloadButton.hidden = true;
+    introDownloadButton.removeAttribute("href");
+  }
+  if (step6ResultObjectUrl) {
+    URL.revokeObjectURL(step6ResultObjectUrl);
+    step6ResultObjectUrl = "";
+  }
+  syncStep6Ui({ resultState: "loading" });
   setBusy(prependIntroButton, true, "กำลังสร้าง MP4...");
   try {
     const form = new FormData();
@@ -1191,25 +2173,44 @@ prependIntroButton.addEventListener("click", async () => {
     const baseName = (video?.name || step6VideoFilename || "video.mp4").replace(/\.mp4$/i, "");
     const filename = `intro-${baseName}.mp4`;
     const downloadUrl = URL.createObjectURL(blob);
+    step6ResultObjectUrl = downloadUrl;
     const link = document.createElement("a");
     link.href = downloadUrl;
     link.download = filename;
     document.body.append(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(downloadUrl);
+
+    if (introDownloadButton) {
+      introDownloadButton.href = downloadUrl;
+      introDownloadButton.download = filename;
+      introDownloadButton.hidden = false;
+    }
 
     introResult.textContent = "สร้าง MP4 สำเร็จและดาวน์โหลดแล้ว!";
+    syncStep6Ui({ resultState: "success" });
   } catch (error) {
     introResult.textContent = error.message;
     introResult.className = "result error";
+    syncStep6Ui({ resultState: "error" });
   } finally {
+    step6IntroBusy = false;
     setBusy(prependIntroButton, false, "สร้าง MP4 สุดท้าย");
+    syncStep6Ui({
+      resultState: introStatusResult?.dataset.state === "success"
+        ? "success"
+        : introStatusResult?.dataset.state === "error"
+          ? "error"
+          : undefined,
+    });
   }
 });
 
+syncStep6Ui();
+
 if (defaults.apiUrl) {
-  loadServerDefaults().then(() => Promise.all([loadTasks(), loadCoverFonts()]));
+  loadServerDefaults().then(() => Promise.all([loadTasks(), loadCoverFonts(), loadScriptHistory()]));
 } else {
   loadCoverFonts();
+  loadScriptHistory();
 }

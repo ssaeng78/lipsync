@@ -152,6 +152,13 @@ async function listLocalTasks(limit = 100) {
     if (clone.localMp4Path || clone.storageObject) {
       clone.downloadUrl = `/api/download/${encodeURIComponent(task.taskId)}`;
     }
+    if (clone.localAudioPath) {
+      clone.audioUrl = `/api/tasks/${encodeURIComponent(task.taskId)}/audio`;
+      clone.hasAudio = true;
+    } else {
+      clone.hasAudio = false;
+    }
+    clone.hasScript = Boolean(String(clone.script || "").trim());
     tasks.push(clone);
     if (tasks.length >= limit) break;
   }

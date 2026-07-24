@@ -164,29 +164,99 @@
             <input id="subtitleVideoFile" type="file" accept="video/mp4" />
           </label>
 
-          <div class="burnBlock">
-            <div class="burnOptionRow">
-              <label class="burnCheck">
-                <input id="includeTitle" type="checkbox" checked />
-                <span>ใส่ชื่อเรื่อง (Title)</span>
-              </label>
-              <label class="burnFieldGrow" id="titleFieldWrap">
-                <span>ชื่อเรื่อง - ตำแหน่งเดียวกับเณรน้อย..ร้อยธรรม · เฟดวิที่ 2–10</span>
-                <textarea id="subtitleTitle" rows="2" placeholder="เช่น อย่ารอให้แก่&#10;แล้วค่อยเข้าวัด"></textarea>
-              </label>
-              <label id="titleColorWrap">
-                <span>สีตัวอักษร Title</span>
-                <select id="titleColor">
-                  <option value="&H00000000" selected>ดำ (บนพื้นเหลืองไฮไลต์)</option>
-                  <option value="&H00222222">เทาเข้ม (Dark gray)</option>
-                  <option value="&H00FFFFFF">ขาว (White)</option>
-                  <option value="&H0000FFFF">เหลือง (Yellow)</option>
-                  <option value="&H005AA8D2">ทอง (Gold)</option>
-                  <option value="&H007FA143">เขียว (Green)</option>
-                </select>
-              </label>
+          <div class="burnBlock titleEditor">
+            <div class="titleEditorLayout">
+              <div class="titleEditorControls">
+                <div class="titleEditorCard titleEditorCard--text">
+                  <h3 class="titleEditorCardHeading">ข้อความชื่อเรื่อง</h3>
+                  <div class="burnOptionRow titleTextRow">
+                    <label class="burnCheck">
+                      <input id="includeTitle" type="checkbox" checked />
+                      <span>ใส่ชื่อเรื่องบนภาพ</span>
+                    </label>
+                    <label class="burnFieldGrow" id="titleFieldWrap">
+                      <span>ชื่อเรื่องบนภาพ</span>
+                      <textarea id="subtitleTitle" rows="2" placeholder="เช่น ดับทุกข์ไม่ใช่บังคับโลก"></textarea>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="titleEditorCard titleEditorCard--style">
+                  <h3 class="titleEditorCardHeading">สีและขนาดตัวอักษร</h3>
+                  <div class="titleStyleRow" id="titleStyleWrap">
+                    <label id="titleColorWrap">
+                      <span>สีตัวอักษร</span>
+                      <select id="titleColor">
+                        <option value="&H00000000" selected>ดำ (บนพื้นเหลืองไฮไลต์)</option>
+                        <option value="&H00222222">เทาเข้ม (Dark gray)</option>
+                        <option value="&H00FFFFFF">ขาว (White)</option>
+                        <option value="&H0000FFFF">เหลือง (Yellow)</option>
+                        <option value="&H005AA8D2">ทอง (Gold)</option>
+                        <option value="&H007FA143">เขียว (Green)</option>
+                      </select>
+                    </label>
+                    <label class="titleFontSizeField">
+                      <span>ขนาดตัวอักษร</span>
+                      <div class="titleFontSizeControls">
+                        <input id="titleFontSize" type="range" min="22" max="56" step="1" value="34" />
+                        <output id="titleFontSizeValue" for="titleFontSize">34</output>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="titleEditorCard titleEditorCard--transform titleTransformPanel" id="titleTransformWrap">
+                  <h3 class="titleEditorCardHeading">ขนาดและตำแหน่งแถบพื้นหลัง</h3>
+                  <div class="titleTransformRow">
+                    <span class="titleTransformLabel">ขนาดแถบพื้นหลัง</span>
+                    <div class="titleNudgeGroup titleScaleStepper" role="group" aria-label="ย่อขยายแถบพื้นหลัง">
+                      <button type="button" class="titleNudgeBtn" id="titleBarShrink" title="ย่อแถบ" aria-label="ย่อแถบ">−</button>
+                      <output id="titleBarScaleValue" class="titleNudgeValue">100%</output>
+                      <button type="button" class="titleNudgeBtn" id="titleBarExpand" title="ขยายแถบ" aria-label="ขยายแถบ">+</button>
+                    </div>
+                  </div>
+                  <div class="titleTransformRow titleTransformDpadRow">
+                    <span class="titleTransformLabel">ตำแหน่งแถบ</span>
+                    <div class="titleDpad" role="group" aria-label="เลื่อนแถบพื้นหลังสี่ทิศทาง">
+                      <button type="button" class="titleNudgeBtn titleDpadBtn titleDpadUp" id="titleMoveUp" title="เลื่อนขึ้น" aria-label="เลื่อนขึ้น">↑</button>
+                      <button type="button" class="titleNudgeBtn titleDpadBtn titleDpadLeft" id="titleMoveLeft" title="เลื่อนซ้าย" aria-label="เลื่อนซ้าย">←</button>
+                      <div class="titleDpadCenter" aria-live="polite">
+                        <span class="titleDpadAxis" title="แกน X">x</span>
+                        <output id="titleOffsetXValue" class="titleNudgeValue" title="เลื่อนซ้ายขวา">0</output>
+                        <span class="titleDpadSep" aria-hidden="true">·</span>
+                        <span class="titleDpadAxis" title="แกน Y">y</span>
+                        <output id="titleOffsetYValue" class="titleNudgeValue" title="เลื่อนขึ้นลง">0</output>
+                      </div>
+                      <button type="button" class="titleNudgeBtn titleDpadBtn titleDpadRight" id="titleMoveRight" title="เลื่อนขวา" aria-label="เลื่อนขวา">→</button>
+                      <button type="button" class="titleNudgeBtn titleDpadBtn titleDpadDown" id="titleMoveDown" title="เลื่อนลง" aria-label="เลื่อนลง">↓</button>
+                    </div>
+                  </div>
+                  <button type="button" class="secondaryButton titleTransformReset" id="titleTransformReset">รีเซ็ตตำแหน่งแถบ</button>
+                </div>
+              </div>
+
+              <aside class="titleEditorPreviewCol">
+                <div class="titleEditorCard titleEditorCard--preview">
+                  <div class="titlePreviewHeader">
+                    <h3 class="titleEditorCardHeading">ตัวอย่างบนภาพ</h3>
+                    <button id="previewTitleButton" type="button">พรีวิวชื่อเรื่อง</button>
+                  </div>
+                  <div id="titlePreviewWrap" class="titlePreviewWrap" hidden>
+                    <img id="titlePreview" alt="ตัวอย่างชื่อเรื่องบนเฟรมวิดีโอ" />
+                  </div>
+                  <p class="titlePreviewEmpty" id="titlePreviewEmptyHint">กด “พรีวิวชื่อเรื่อง” เพื่อดูตัวอย่างบนเฟรมวิดีโอ</p>
+                  <details class="titleHelpDetails">
+                    <summary>คำแนะนำ</summary>
+                    <ul class="titleHelpList">
+                      <li>แถบเหลืองอยู่ด้านบนของเฟรม · ตัวอักษรอยู่กลางแถบ</li>
+                      <li>ตัด ~2 บรรทัดอัตโนมัติ (หรือตาม Enter)</li>
+                      <li>ปรับขนาดตัวอักษร · ย่อ/ขยายแถบ · เลื่อนด้วย D-pad</li>
+                      <li>พรีวิวก่อนเบิร์น — แสดงวินาที 2–10</li>
+                    </ul>
+                  </details>
+                </div>
+              </aside>
             </div>
-            <p class="burnHint">ขนาด/ตำแหน่งเดียวกับข้อความเณรน้อย..ร้อยธรรม (ซ้ายบน ~11%) · พื้นเหลืองก้อนใหญ่ก้อนเดียว ข้อความตัด ~2 บรรทัดอัตโนมัติ (หรือตาม Enter) · ตัวอักษรดำ น้ำหนักปกติ ไม่หนา — วินาที 2–10</p>
           </div>
 
           <hr class="burnDivider" />
@@ -266,10 +336,10 @@
               </label>
               <label class="burnFieldGrow" id="zoomPercentWrap">
                 <span>ระดับซูม (%)</span>
-                <input id="zoomPercent" type="number" min="100" max="300" step="1" value="125" />
+                <input id="zoomPercent" type="number" min="100" max="300" step="1" value="150" />
               </label>
             </div>
-            <p class="burnHint" id="zoomHint">ซูมวิดีโอพื้นหลังแบบคงที่ (ภาพนิ่งซูม) ที่เปอร์เซ็นต์ที่ตั้ง (ค่าเริ่มต้น 125%) ตรงกลางจอตลอดทั้งคลิป — ไม่มีการซูมค่อยเป็นค่อยไป — ข้อความ Title/Brand/Institute/Subtitle อยู่ตำแหน่งเดิมบนจอ (ซูมเฉพาะพื้นหลัง)</p>
+            <p class="burnHint" id="zoomHint">ซูมพื้นหลังแบบคงที่ตรงกลางตลอดทั้งคลิป (ไม่ค่อยๆ ซูม / ไม่สั่น) — ค่าเริ่มต้น 150% เห็นชัดว่าภาพใกล้ขึ้น (ขอบบน–ล่างถูกครอป) — 120% ต่างจากต้นฉบับน้อยมาก แทบไม่รู้สึก — ข้อความ Title/Brand/Institute/Subtitle อยู่ตำแหน่งเดิม (ซูมเฉพาะพื้นหลัง)</p>
           </div>
 
           <div class="gridTwo subtitleActions">
@@ -289,55 +359,131 @@
               <h2>สร้างรูปหน้าปก</h2>
             </div>
           </div>
-          <p class="burnHint">ใส่ชื่อเรื่องตรงกลางวงกลมทองบนเทมเพลตถาวร — ตัวอักษรดำ น้ำหนักปกติ (ไม่หนา) มีขอบทองบาง ๆ — ค่าเริ่มต้นดึงจากชื่อเรื่องขั้นตอนที่ 4</p>
-          <label>
-            <span>ชื่อเรื่องหน้าปก (กด Enter ขึ้นบรรทัดใหม่)</span>
-            <textarea id="coverTitle" rows="3" placeholder="เช่น เสื้อผ้าไม่ได้สกปรก&#10;แต่กายนี้แหละ&#10;ทำให้สกปรก"></textarea>
-          </label>
-          <div class="gridTwo coverStyleRow">
-            <label>
-              <span>ฟอนต์</span>
-              <select id="coverFont">
-                <option value="google-sans-variable" selected>Google Sans (หัวกลม) — แนะนำ</option>
-                <option value="noto-sans-thai">Noto Sans Thai (หัวกลม)</option>
-                <option value="kanit">Kanit</option>
-                <option value="adirek-sans">Adirek Sans</option>
-                <option value="tahoma">Tahoma</option>
-                <option value="thonburi">Thonburi (มีหัว)</option>
-              </select>
-            </label>
-            <label>
-              <span>ขนาดตัวอักษร</span>
-              <input id="coverFontSize" type="number" min="20" max="72" step="1" value="48" />
-            </label>
-          </div>
-          <div class="gridThree coverStyleRow">
-            <label>
-              <span>ระยะห่างบรรทัด</span>
-              <input id="coverLineSpacing" type="number" min="0.8" max="2.5" step="0.05" value="1.35" />
-            </label>
-            <label>
-              <span>เลื่อนซ้าย/ขวา (px)</span>
-              <input id="coverOffsetX" type="number" min="-200" max="200" step="1" value="-10" />
-            </label>
-            <label>
-              <span>เลื่อนขึ้น/ลง (px)</span>
-              <input id="coverOffsetY" type="number" min="-200" max="200" step="1" value="14" />
-            </label>
-          </div>
-          <p class="burnHint">ค่า 0 = กึ่งกลางวงกลมทอง · ค่าบวก = ขวา/ลง · ค่าลบ = ซ้าย/ขึ้น · ฟอนต์น้ำหนักปกติ (ไม่หนา)</p>
-          <div class="gridTwo subtitleActions">
-            <button id="pullCoverTitleButton" class="secondaryButton" type="button">ดึงจากขั้นตอนที่ 4</button>
-            <button id="generateCoverButton">เริ่มสร้างรูปหน้าปก</button>
-          </div>
-          <div id="coverPreviewWrap" class="coverPreviewWrap" hidden>
-            <img id="coverPreview" alt="ตัวอย่างรูปหน้าปก" />
-            <div class="coverPreviewActions">
-              <a id="coverDownloadLink" class="driveLink secondary" href="#" download="cover.png">ดาวน์โหลดรูปหน้าปก</a>
-              <p class="hint" id="coverEngineHint"></p>
+          <p class="coverSubtitle">สร้างภาพหน้าปกจากข้อความชื่อเรื่อง โดยสามารถปรับฟอนต์ ขนาด และตำแหน่งได้</p>
+
+          <div class="coverEditor">
+            <div class="coverEditorLayout">
+              <div class="coverEditorControls">
+                <div class="coverEditorCard coverEditorCard--text">
+                  <h3 class="coverEditorCardHeading">ข้อความบนหน้าปก</h3>
+                  <label class="coverField">
+                    <span class="coverFieldHint">กด Enter เพื่อขึ้นบรรทัดใหม่</span>
+                    <textarea id="coverTitle" rows="4" placeholder="เช่น เสื้อผ้าไม่ได้สกปรก&#10;แต่กายนี้แหละ&#10;ทำให้สกปรก"></textarea>
+                  </label>
+                </div>
+
+                <div class="coverEditorCard coverEditorCard--style">
+                  <h3 class="coverEditorCardHeading">รูปแบบตัวอักษร</h3>
+                  <label class="coverField">
+                    <span>ฟอนต์</span>
+                    <select id="coverFont">
+                      <option value="google-sans-variable" selected>Google Sans (หัวกลม) — แนะนำ</option>
+                      <option value="noto-sans-thai">Noto Sans Thai (หัวกลม)</option>
+                      <option value="kanit">Kanit</option>
+                      <option value="adirek-sans">Adirek Sans</option>
+                      <option value="tahoma">Tahoma</option>
+                      <option value="thonburi">Thonburi (มีหัว)</option>
+                    </select>
+                  </label>
+                  <div class="coverStepperRow">
+                    <span class="coverStepperLabel">ขนาดตัวอักษร</span>
+                    <div class="coverStepper" role="group" aria-label="ขนาดตัวอักษร">
+                      <button type="button" class="coverNudgeBtn" id="coverFontSizeDec" title="ลดขนาด" aria-label="ลดขนาด">−</button>
+                      <output id="coverFontSizeValue" class="coverStepperValue" for="coverFontSize">48</output>
+                      <button type="button" class="coverNudgeBtn" id="coverFontSizeInc" title="เพิ่มขนาด" aria-label="เพิ่มขนาด">+</button>
+                    </div>
+                  </div>
+                  <div class="coverStepperRow">
+                    <span class="coverStepperLabel">ระยะห่างระหว่างบรรทัด</span>
+                    <div class="coverStepper" role="group" aria-label="ระยะห่างระหว่างบรรทัด">
+                      <button type="button" class="coverNudgeBtn" id="coverLineSpacingDec" title="ลดระยะห่าง" aria-label="ลดระยะห่าง">−</button>
+                      <output id="coverLineSpacingValue" class="coverStepperValue" for="coverLineSpacing">1.35</output>
+                      <button type="button" class="coverNudgeBtn" id="coverLineSpacingInc" title="เพิ่มระยะห่าง" aria-label="เพิ่มระยะห่าง">+</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="coverEditorCard coverEditorCard--position">
+                  <h3 class="coverEditorCardHeading">ตำแหน่งข้อความ</h3>
+                  <div class="coverTransformRow coverTransformDpadRow">
+                    <span class="coverTransformLabel">เลื่อนตำแหน่ง</span>
+                    <div class="coverDpad" role="group" aria-label="เลื่อนข้อความสี่ทิศทาง">
+                      <button type="button" class="coverNudgeBtn coverDpadBtn coverDpadUp" id="coverMoveUp" title="เลื่อนขึ้น" aria-label="เลื่อนขึ้น">↑</button>
+                      <button type="button" class="coverNudgeBtn coverDpadBtn coverDpadLeft" id="coverMoveLeft" title="เลื่อนซ้าย" aria-label="เลื่อนซ้าย">←</button>
+                      <div class="coverDpadCenter" aria-live="polite">
+                        <span class="coverDpadAxis" title="แกน X">x</span>
+                        <output id="coverOffsetXValue" class="coverStepperValue" title="ตำแหน่งแนวนอน">-10</output>
+                        <span class="coverDpadSep" aria-hidden="true">/</span>
+                        <span class="coverDpadAxis" title="แกน Y">y</span>
+                        <output id="coverOffsetYValue" class="coverStepperValue" title="ตำแหน่งแนวตั้ง">14</output>
+                      </div>
+                      <button type="button" class="coverNudgeBtn coverDpadBtn coverDpadRight" id="coverMoveRight" title="เลื่อนขวา" aria-label="เลื่อนขวา">→</button>
+                      <button type="button" class="coverNudgeBtn coverDpadBtn coverDpadDown" id="coverMoveDown" title="เลื่อนลง" aria-label="เลื่อนลง">↓</button>
+                    </div>
+                  </div>
+                  <button type="button" class="secondaryButton coverPositionReset" id="coverPositionReset">รีเซ็ตตำแหน่ง</button>
+                  <details class="coverAdvancedDetails">
+                    <summary>ตั้งค่าขั้นสูง</summary>
+                    <div class="coverAdvancedGrid">
+                      <label class="coverField">
+                        <span>ขนาดตัวอักษร</span>
+                        <input id="coverFontSize" type="number" min="20" max="72" step="1" value="48" />
+                      </label>
+                      <label class="coverField">
+                        <span>ระยะห่างระหว่างบรรทัด</span>
+                        <input id="coverLineSpacing" type="number" min="0.8" max="2.5" step="0.05" value="1.35" />
+                      </label>
+                      <label class="coverField">
+                        <span>ตำแหน่งแนวนอน</span>
+                        <input id="coverOffsetX" type="number" min="-200" max="200" step="1" value="-10" />
+                      </label>
+                      <label class="coverField">
+                        <span>ตำแหน่งแนวตั้ง</span>
+                        <input id="coverOffsetY" type="number" min="-200" max="200" step="1" value="14" />
+                      </label>
+                    </div>
+                    <ul class="coverHelpList">
+                      <li>ค่า 0 = กึ่งกลางวงกลมทอง</li>
+                      <li>ค่าบวก = ขวา / ลง · ค่าลบ = ซ้าย / ขึ้น</li>
+                      <li>ตัวอักษรดำ น้ำหนักปกติ (ไม่หนา) มีขอบทองบาง ๆ</li>
+                    </ul>
+                  </details>
+                </div>
+
+                <div class="coverEditorSecondary">
+                  <button id="pullCoverTitleButton" class="secondaryButton" type="button">ดึงจากขั้นตอนที่ 4</button>
+                </div>
+              </div>
+
+              <aside class="coverEditorPreviewCol">
+                <div class="coverEditorCard coverEditorCard--preview">
+                  <div class="coverPreviewHeader">
+                    <h3 class="coverEditorCardHeading">ตัวอย่างหน้าปก</h3>
+                    <span class="coverPreviewStatus" id="coverPreviewStatus" data-state="idle">ยังไม่ได้สร้างรูป</span>
+                  </div>
+                  <div id="coverPreviewWrap" class="coverPreviewWrap">
+                    <img id="coverPreview" alt="ตัวอย่างรูปหน้าปก" hidden />
+                    <p class="coverPreviewEmpty" id="coverPreviewEmpty">กด “เริ่มสร้างรูปหน้าปก” เพื่อสร้างภาพจากข้อความด้านซ้าย</p>
+                  </div>
+                  <div class="coverPreviewActions">
+                    <button id="generateCoverButton" type="button">เริ่มสร้างรูปหน้าปก</button>
+                    <a id="coverDownloadLink" class="driveLink secondary coverDownloadLink" href="#" download="cover.png" hidden>ดาวน์โหลดรูปหน้าปก</a>
+                    <p class="hint" id="coverEngineHint"></p>
+                    <p class="result" id="coverResult"></p>
+                  </div>
+                  <details class="coverHelpDetails">
+                    <summary>คำแนะนำ</summary>
+                    <ul class="coverHelpList">
+                      <li>ใส่ชื่อเรื่องตรงกลางวงกลมทองบนเทมเพลตถาวร</li>
+                      <li>ปรับฟอนต์ ขนาด และระยะห่างบรรทัดจากแผงด้านซ้าย</li>
+                      <li>เลื่อนตำแหน่งด้วย D-pad หรือตั้งค่าตัวเลขใน “ตั้งค่าขั้นสูง”</li>
+                      <li>ค่าเริ่มต้นดึงจากชื่อเรื่องขั้นตอนที่ 4 ได้ด้วยปุ่มด้านซ้าย</li>
+                    </ul>
+                  </details>
+                </div>
+              </aside>
             </div>
           </div>
-          <p class="result" id="coverResult"></p>
         </article>
       </section>
 
@@ -350,22 +496,112 @@
               <h2>แปะรูปนำหน้าคลิป (3 วินาที)</h2>
             </div>
           </div>
-          <p class="burnHint">ใส่รูปนิ่ง ~3 วินาทีก่อนคลิป แล้วส่งออกเป็น MP4 (เสียงมาจากคลิปวิดีโอเท่านั้น) — ถ้าเพิ่งสร้างหน้าปกในขั้นตอนที่ 5 ระบบจะแนะนำรูปนั้นให้อัตโนมัติ</p>
-          <label>
-            <span>รูปนำหน้า (PNG / JPG / WebP)</span>
-            <input id="introImageFile" type="file" accept="image/png,image/jpeg,image/webp" />
-          </label>
-          <div class="introVideoBlock">
-            <p class="fieldLabel">วิดีโอ MP4 สำหรับต่อท้ายรูปนำหน้า</p>
-            <button id="pullStep4VideoButton" class="secondaryButton" type="button">ดึงไฟล์ mp4 จากขั้นตอนที่สี่</button>
-            <label>
-              <span>หรืออัปโหลด MP4 เอง</span>
-              <input id="introVideoFile" type="file" accept="video/mp4" />
-            </label>
+          <p class="burnHint introSubtitle">ใส่รูปนิ่ง ~3 วินาทีก่อนคลิป แล้วส่งออกเป็น MP4 (เสียงมาจากคลิปวิดีโอเท่านั้น) — ถ้าเพิ่งสร้างหน้าปกในขั้นตอนที่ 5 ระบบจะแนะนำรูปนั้นให้อัตโนมัติ</p>
+
+          <div class="introEditor">
+            <div class="introEditorLayout">
+              <div class="introEditorControls">
+                <div class="introEditorCard step6-card">
+                  <h3 class="introEditorCardHeading">รูปนำหน้า</h3>
+                  <p class="step6-coverStatus" id="introCoverStatus" data-state="idle">ยังไม่มีรูปหน้าปกจากขั้นตอนที่ 5</p>
+                  <button id="useStep5CoverButton" class="secondaryButton" type="button" disabled>ใช้รูปหน้าปกจากขั้นตอนที่ 5</button>
+                  <label class="step6-dropzone" for="introImageFile">
+                    <input id="introImageFile" type="file" accept="image/png,image/jpeg,image/webp" />
+                    <span class="step6-dropzoneTitle">ลากวางหรือคลิกเพื่ออัปโหลด</span>
+                    <span class="step6-dropzoneHint">PNG / JPG / WebP</span>
+                  </label>
+                  <div class="step6-fileMeta" id="introImageMeta" hidden>
+                    <img class="step6-thumb" id="introImageThumb" alt="" hidden />
+                    <div class="step6-fileMetaText">
+                      <span class="step6-fileName" id="introImageName"></span>
+                      <span class="step6-fileSize" id="introImageSize"></span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="introEditorCard step6-card introVideoBlock">
+                  <h3 class="introEditorCardHeading">วิดีโอหลัก</h3>
+                  <div class="step6-radioGroup" role="radiogroup" aria-label="แหล่งวิดีโอหลัก">
+                    <label class="step6-radio">
+                      <input type="radio" name="introVideoSource" id="introVideoSourceStep4" value="step4" checked />
+                      <span>ใช้วิดีโอจากขั้นตอนที่ 4</span>
+                    </label>
+                    <label class="step6-radio">
+                      <input type="radio" name="introVideoSource" id="introVideoSourceUpload" value="upload" />
+                      <span>อัปโหลด MP4 เอง</span>
+                    </label>
+                  </div>
+                  <div class="step6-videoSource step6-videoSource--step4" id="introVideoSourceStep4Panel">
+                    <button id="pullStep4VideoButton" class="secondaryButton" type="button">ใช้วิดีโอจากขั้นตอนที่ 4</button>
+                  </div>
+                  <div class="step6-videoSource step6-videoSource--upload" id="introVideoSourceUploadPanel" hidden>
+                    <label class="step6-dropzone" for="introVideoFile">
+                      <input id="introVideoFile" type="file" accept="video/mp4" />
+                      <span class="step6-dropzoneTitle">ลากวางหรือคลิกเพื่ออัปโหลด MP4</span>
+                      <span class="step6-dropzoneHint">ไฟล์วิดีโอหลัก</span>
+                    </label>
+                  </div>
+                  <p class="hint step6-videoHint" id="introVideoHint">ยังไม่ได้เลือกวิดีโอหลัก — กดปุ่มใช้วิดีโอจากขั้นตอนที่ 4 หรืออัปโหลด MP4</p>
+                  <div class="step6-fileMeta step6-fileMeta--ready" id="introVideoMeta" hidden>
+                    <div class="step6-fileMetaText">
+                      <span class="step6-fileName" id="introVideoName"></span>
+                      <span class="step6-readyBadge">พร้อมใช้</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="introEditorCard step6-card step6-settingsCard">
+                  <h3 class="introEditorCardHeading">การตั้งค่า</h3>
+                  <dl class="step6-settingsList">
+                    <div class="step6-settingsRow">
+                      <dt>รูปนำหน้า</dt>
+                      <dd>3 วินาที</dd>
+                    </div>
+                    <div class="step6-settingsRow">
+                      <dt>ผลลัพธ์</dt>
+                      <dd>MP4</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+
+              <aside class="introEditorPreviewCol">
+                <div class="introEditorCard step6-card step6-previewCard">
+                  <div class="step6-previewHeader">
+                    <h3 class="introEditorCardHeading">ตัวอย่าง / ผลลัพธ์</h3>
+                  </div>
+                  <div class="step6-timeline" aria-hidden="true">
+                    <div class="step6-timelineSeg step6-timelineSeg--intro">
+                      <span class="step6-timelineLabel">รูปนำหน้า 3 วิ</span>
+                    </div>
+                    <div class="step6-timelineSeg step6-timelineSeg--main">
+                      <span class="step6-timelineLabel">วิดีโอหลัก</span>
+                    </div>
+                  </div>
+                  <ul class="step6-statusList">
+                    <li>
+                      <span class="step6-statusKey">รูปนำหน้า</span>
+                      <span class="step6-statusValue" id="introStatusImage" data-state="idle">ยังไม่ได้เลือกไฟล์</span>
+                    </li>
+                    <li>
+                      <span class="step6-statusKey">วิดีโอหลัก</span>
+                      <span class="step6-statusValue" id="introStatusVideo" data-state="idle">ยังไม่ได้เลือกไฟล์</span>
+                    </li>
+                    <li>
+                      <span class="step6-statusKey">ผลลัพธ์ MP4</span>
+                      <span class="step6-statusValue" id="introStatusResult" data-state="idle">ยังไม่ได้เลือกไฟล์</span>
+                    </li>
+                  </ul>
+                  <div class="step6-previewActions">
+                    <button id="prependIntroButton" type="button" disabled>สร้าง MP4 สุดท้าย</button>
+                    <p class="step6-disableReason" id="introDisableReason">ยังสร้างไม่ได้ เพราะยังไม่มีรูปนำหน้า</p>
+                    <a id="introDownloadButton" class="secondaryButton step6-downloadButton" href="#" download hidden>ดาวน์โหลด MP4 สุดท้าย</a>
+                    <p class="result" id="introResult"></p>
+                  </div>
+                </div>
+              </aside>
+            </div>
           </div>
-          <p class="hint" id="introVideoHint">ยังไม่มีไฟล์วิดีโอ — กดปุ่มดึงจากขั้นตอนที่ 4 หรืออัปโหลด MP4</p>
-          <button id="prependIntroButton">สร้าง MP4 สุดท้าย</button>
-          <p class="result" id="introResult"></p>
         </article>
       </section>
 
@@ -445,6 +681,21 @@
               <div id="scriptBodiesList" class="scriptBodiesList"></div>
             </div>
           </article>
+
+          <section class="scriptHistorySection">
+            <div class="historyHeader">
+              <div>
+                <p class="eyebrow">Script history</p>
+                <h2>ประวัติการสร้างสคริปต์</h2>
+              </div>
+              <button class="secondaryButton" id="refreshScriptHistoryButton" type="button">↻</button>
+            </div>
+            <p class="burnHint">บันทึกอัตโนมัติเมื่อสร้างสคริปต์สำเร็จ — กดโหลดกลับเพื่อใช้ข้อความเดิม + หัวข้อ/สคริปต์ 3 แบบอีกครั้ง</p>
+            <p class="error" id="scriptHistoryError"></p>
+            <section class="historyList" id="scriptHistoryList">
+              <div class="empty">ยังไม่มีประวัติสคริปต์</div>
+            </section>
+          </section>
         </section>
       </div>
     </main>
