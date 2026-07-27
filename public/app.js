@@ -8,6 +8,7 @@ const scriptText = document.querySelector("#scriptText");
 const imageFile = document.querySelector("#imageFile");
 const taskTitleInput = document.querySelector("#taskTitle");
 const longestSideInput = document.querySelector("#longestSide");
+const lipsyncPromptInput = document.querySelector("#lipsyncPrompt");
 const audioPlayer = document.querySelector("#audioPlayer");
 const audioHint = document.querySelector("#audioHint");
 const taskResult = document.querySelector("#taskResult");
@@ -151,6 +152,7 @@ function switchStudioView(viewName) {
   tabScripts?.classList.toggle("is-active", isScripts);
   tabLipsync?.setAttribute("aria-selected", String(!isScripts));
   tabScripts?.setAttribute("aria-selected", String(isScripts));
+  document.querySelector(".appLayout")?.setAttribute("data-view", isScripts ? "scripts" : "lipsync");
   if (viewLipsync) {
     viewLipsync.hidden = isScripts;
     viewLipsync.classList.toggle("is-active", !isScripts);
@@ -185,14 +187,64 @@ async function copyText(value) {
 function formatThaiDateTime(value) {
   const date = new Date(value || "");
   if (!Number.isFinite(date.getTime())) return String(value || "-");
-  return date.toLocaleString("th-TH", {
-    timeZone: "Asia/Bangkok",
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+
+  const weekdays = [
+    "วันอาทิตย์",
+    "วันจันทร์",
+    "วันอังคาร",
+    "วันพุธ",
+    "วันพฤหัสบดี",
+    "วันศุกร์",
+    "วันเสาร์",
+  ];
+  const months = [
+    "ม.ค.",
+    "ก.พ.",
+    "มี.ค.",
+    "เม.ย.",
+    "พ.ค.",
+    "มิ.ย.",
+    "ก.ค.",
+    "ส.ค.",
+    "ก.ย.",
+    "ต.ค.",
+    "พ.ย.",
+    "ธ.ค.",
+  ];
+  const weekdayByEn = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Bangkok",
+      weekday: "short",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+      .formatToParts(date)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value])
+  );
+
+  const weekday = weekdays[weekdayByEn[parts.weekday]] || "";
+  const day = Number(parts.day);
+  const month = months[Number(parts.month) - 1] || "";
+  const beYear = String(Number(parts.year) + 543).slice(-2);
+  const hour = parts.hour === "24" ? "00" : parts.hour;
+  const minute = parts.minute;
+
+  return `${weekday} ${day} ${month} ${beYear} เวลา ${hour}:${minute} น.`;
 }
 
 function previewText(value, max = 90) {
@@ -463,7 +515,6 @@ function renderScriptHistory(entries) {
             <div>
               <span class="status draft">script</span>
               <h3>${escapeHtml(firstTitle)}</h3>
-              <p class="scriptHistoryMeta">${escapeHtml(formatThaiDateTime(entry.createdAt))}</p>
             </div>
           </div>
           <div class="historyActions">
@@ -964,7 +1015,31 @@ function statusClass(status) {
 }
 
 function isDownloadable(task) {
-  return Boolean(task?.downloadUrl) && ["downloaded", "success"].includes(String(task.status || "").toLowerCase());
+  return Boolean(task?.downloadUrl);
+}
+
+function isActiveTask(task) {
+  const status = String(task.status || "").toLowerCase();
+  return !isDownloadable(task)
+    && status !== "draft"
+    && status !== "failed"
+    && status !== "expired"
+    && status !== "hidden";
+}
+
+function localFileHint(task) {
+  if (isDownloadable(task)) return "";
+  const status = String(task.status || "").toLowerCase();
+  if (status === "expired") return "ไม่มีไฟล์ในเครื่อง (งานหมดอายุบน RunningHub)";
+  if (status === "draft") return "แบบร่าง — กดโหลดกลับเพื่อใช้ใหม่";
+  if (status === "failed" || status === "error") return "งานล้มเหลว — ลองส่งใหม่หรือลบรายการ";
+  if (status === "running" || status === "processing") {
+    return "RunningHub กำลังทำคลิป (ประมาณ 30–60 นาที) · กด「เช็กตอนนี้」เพื่ออัปเดต";
+  }
+  if (status === "pending" || status === "queued") {
+    return "รอ RunningHub รับงาน · กด「เช็กตอนนี้」เพื่ออัปเดต";
+  }
+  return "รอไฟล์เสร็จ · กด「เช็กตอนนี้」เพื่ออัปเดต";
 }
 
 function isReloadable(task) {
@@ -1040,14 +1115,11 @@ function renderRows(tasks) {
     .filter((task) => String(task.status || "").toLowerCase() !== "hidden")
     .sort((first, second) => timeValue(second) - timeValue(first));
   const downloadableTasks = visibleTasks.filter((task) => isDownloadable(task));
-  const active = visibleTasks.filter((task) => {
-    const status = String(task.status || "").toLowerCase();
-    return !isDownloadable(task) && status !== "draft" && status !== "failed" && status !== "expired";
-  }).length;
+  const active = visibleTasks.filter((task) => isActiveTask(task)).length;
   activeCount.textContent = active;
   downloadedCount.textContent = downloadableTasks.length;
-  selectAllCheckbox.disabled = downloadableTasks.length === 0;
-  selectAllCheckbox.checked = downloadableTasks.length > 0 && downloadableTasks.every((task) => selectedTaskIds.has(task.taskId));
+  selectAllCheckbox.disabled = visibleTasks.length === 0;
+  selectAllCheckbox.checked = visibleTasks.length > 0 && visibleTasks.every((task) => selectedTaskIds.has(task.taskId));
   downloadSelectedButton.disabled = !downloadableTasks.some((task) => selectedTaskIds.has(task.taskId));
   downloadAllButton.disabled = downloadableTasks.length === 0;
 
@@ -1060,16 +1132,16 @@ function renderRows(tasks) {
     <article class="historyItem">
       <div class="historyMain">
         <div class="historyIdentity">
-          ${isDownloadable(task) ? `<label class="pickBox"><input class="taskPick" type="checkbox" data-task-id="${escapeHtml(task.taskId)}" ${selectedTaskIds.has(task.taskId) ? "checked" : ""} /><span></span></label>` : '<span class="pickSpacer"></span>'}
+          <label class="pickBox"><input class="taskPick" type="checkbox" data-task-id="${escapeHtml(task.taskId)}" ${selectedTaskIds.has(task.taskId) ? "checked" : ""} /><span></span></label>
           <div>
           <span class="${statusClass(task.status)}">${escapeHtml(task.status || "pending")}</span>
           <h3>${escapeHtml(task.title || task.message || task.fileName || "RunningHub task")}</h3>
           </div>
         </div>
         <div class="historyActions">
-          <div class="historyTime">${escapeHtml(task.updatedAt || "-")}</div>
+          <div class="historyTime">${escapeHtml(formatThaiDateTime(task.updatedAt))}</div>
           ${isReloadable(task) ? `<button class="reloadHistoryButton" data-task-id="${escapeHtml(task.taskId)}" type="button">โหลดกลับ</button>` : ""}
-          ${isDownloadable(task) ? `<button class="downloadHistoryButton" data-download-url="${escapeHtml(task.downloadUrl)}" data-file-name="${escapeHtml(task.finalName || task.fileName || "video.mp4")}" type="button">ดาวน์โหลด</button>` : ""}
+          <button class="downloadHistoryButton" data-download-url="${escapeHtml(task.downloadUrl || "")}" data-file-name="${escapeHtml(task.finalName || task.fileName || "video.mp4")}" type="button" ${isDownloadable(task) ? "" : "disabled"}>ดาวน์โหลด</button>
           <button class="deleteHistoryButton" data-task-id="${escapeHtml(task.taskId)}" type="button">ลบ</button>
         </div>
       </div>
@@ -1088,7 +1160,7 @@ function renderRows(tasks) {
         </div>
         <div>
           <dt>ไฟล์ในเครื่อง</dt>
-          <dd class="urlCell">${isDownloadable(task) ? `<a href="${escapeHtml(task.downloadUrl)}" data-download-url="${escapeHtml(task.downloadUrl)}" data-file-name="${escapeHtml(task.finalName || task.fileName || "video.mp4")}" class="downloadLink">ดาวน์โหลดไฟล์</a>` : (String(task.status).toLowerCase() === "expired" ? "ไม่มีไฟล์ในเครื่อง (งานหมดอายุบน RunningHub)" : (String(task.status).toLowerCase() === "draft" ? "แบบร่าง — กดโหลดกลับเพื่อใช้ใหม่" : "รอไฟล์เสร็จ"))}</dd>
+          <dd class="urlCell">${isDownloadable(task) ? `<a href="${escapeHtml(task.downloadUrl)}" data-download-url="${escapeHtml(task.downloadUrl)}" data-file-name="${escapeHtml(task.finalName || task.fileName || "video.mp4")}" class="downloadLink">ดาวน์โหลดไฟล์</a>` : escapeHtml(localFileHint(task))}</dd>
         </div>
       </dl>
     </article>
@@ -1132,6 +1204,7 @@ function clearSubmittedForm() {
   setAudioFromBlob(null, "ยังไม่มีไฟล์เสียง");
   imageFile.value = "";
   taskTitleInput.value = "";
+  if (lipsyncPromptInput) lipsyncPromptInput.value = "";
   currentDraftTaskId = "";
   updateLipsyncReady();
 }
@@ -1174,12 +1247,23 @@ async function loadTaskIntoForm(task) {
     : `โหลดชื่องานแล้ว (งานเก่าไม่มีสคริปต์เก็บไว้): ${title || taskId}`;
 }
 
-async function loadTasks() {
+async function loadTasks({ syncActive = true } = {}) {
   errorText.textContent = "";
   setBusy(refreshButton, true, "↻");
   try {
     const payload = await request("/api/tasks");
-    renderRows(payload.sheetTasks || []);
+    const tasks = payload.sheetTasks || [];
+    renderRows(tasks);
+
+    if (syncActive && tasks.some((task) => isActiveTask(task))) {
+      try {
+        await request("/api/sync", { method: "POST" });
+        const refreshed = await request("/api/tasks");
+        renderRows(refreshed.sheetTasks || []);
+      } catch {
+        // sync is optional when scheduler secret is missing or wrong
+      }
+    }
   } catch (error) {
     errorText.textContent = error.message;
   } finally {
@@ -1267,7 +1351,12 @@ historyList.addEventListener("click", async (event) => {
   const downloadButton = event.target.closest(".downloadHistoryButton");
   if (downloadButton) {
     event.preventDefault();
-    triggerDownload(downloadButton.dataset.downloadUrl, downloadButton.dataset.fileName);
+    const url = String(downloadButton.dataset.downloadUrl || "");
+    if (!url) {
+      errorText.textContent = "ยังไม่มีไฟล์สำหรับดาวน์โหลด";
+      return;
+    }
+    triggerDownload(url, downloadButton.dataset.fileName);
     return;
   }
 
@@ -1326,9 +1415,9 @@ imageFile.addEventListener("change", updateLipsyncReady);
 taskTitleInput.addEventListener("input", updateLipsyncReady);
 
 selectAllCheckbox.addEventListener("change", () => {
-  const tasks = downloadableTasks();
+  const visible = latestTasks.filter((task) => String(task.status || "").toLowerCase() !== "hidden");
   selectedTaskIds.clear();
-  if (selectAllCheckbox.checked) tasks.forEach((task) => selectedTaskIds.add(task.taskId));
+  if (selectAllCheckbox.checked) visible.forEach((task) => selectedTaskIds.add(task.taskId));
   renderRows(latestTasks);
 });
 
@@ -1410,7 +1499,9 @@ startLipsyncButton.addEventListener("click", async () => {
     form.set("script", scriptText.value.trim());
     form.set("voiceId", voiceInput.value.trim());
     form.set("frames", String(frames));
-    form.set("longestSide", String(longestSideInput?.value || "1280"));
+    form.set("longestSide", String(longestSideInput?.value || "1080"));
+    const lipsyncPrompt = lipsyncPromptInput?.value?.trim() || "";
+    if (lipsyncPrompt) form.set("prompt", lipsyncPrompt);
     if (currentDraftTaskId) form.set("draftTaskId", currentDraftTaskId);
 
     const payload = await request("/api/lipsync", {

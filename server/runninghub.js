@@ -76,14 +76,18 @@ export async function uploadRunningHubFile({ buffer, filename, mimeType, apiKey,
   return payload.data.fileName;
 }
 
-/** Default longest edge for RunningHub node 312. 1280 ≈ 720×1280 for 9:16. */
-export const DEFAULT_LONGEST_SIDE = 1280;
+/** Default longest edge for RunningHub node 312. 1080 ≈ 608×1080 for 9:16. */
+export const DEFAULT_LONGEST_SIDE = 1080;
 
 export function normalizeLongestSide(value, fallback = DEFAULT_LONGEST_SIDE) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < 256 || n > 2048) return fallback;
   return Math.round(n);
 }
+
+/** Default positive_prompt when the user leaves the optional field empty. */
+export const DEFAULT_LIPSYNC_PROMPT =
+  "The subject calmly speaks to the camera, natural lip sync, soft blinking, subtle head movement, stable posture.";
 
 export async function startRunningHubLipSync({
   apiKey,
@@ -96,6 +100,8 @@ export async function startRunningHubLipSync({
   baseUrl = config.runninghubBaseUrl,
 }) {
   const side = normalizeLongestSide(longestSide);
+  const promptNodeId = String(config.runninghubPromptNodeId || "305").trim() || "305";
+  const promptText = String(prompt || "").trim() || DEFAULT_LIPSYNC_PROMPT;
   const payload = await postRunningHub("/task/openapi/ai-app/run", {
     webappId: appId || config.runninghubWebappId,
     instanceType: "plus",
@@ -104,9 +110,9 @@ export async function startRunningHubLipSync({
       { nodeId: "125", fieldName: "audio", fieldValue: audioName, description: "Audio" },
       { nodeId: "308", fieldName: "value", fieldValue: String(frames || 1992), description: "Total frames" },
       {
-        nodeId: "305",
+        nodeId: promptNodeId,
         fieldName: "positive_prompt",
-        fieldValue: prompt || "The subject calmly speaks to the camera, natural lip sync, soft blinking, subtle head movement, stable posture.",
+        fieldValue: promptText,
         description: "Prompt scheduling",
       },
       { nodeId: "312", fieldName: "value", fieldValue: String(side), description: "Longest side" },

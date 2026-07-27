@@ -7,6 +7,8 @@ export const config = {
   runninghubApiKey: process.env.RUNNINGHUB_API_KEY,
   runninghubBaseUrl: process.env.RUNNINGHUB_BASE_URL || "https://www.runninghub.ai",
   runninghubWebappId: process.env.RUNNINGHUB_WEBAPP_ID || "1958603650090299393",
+  /** AI App node for positive_prompt (app 1958603650090299393 → node 305). */
+  runninghubPromptNodeId: process.env.RUNNINGHUB_PROMPT_NODE_ID || "305",
   elevenlabsApiKey: process.env.ELEVENLABS_API_KEY,
   elevenlabsVoiceId: process.env.ELEVENLABS_VOICE_ID || "MiSKw9muNFCARAc67m5w",
   openaiApiKey: process.env.OPENAI_API_KEY || "",

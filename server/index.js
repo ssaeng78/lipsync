@@ -75,13 +75,36 @@ function makeDraftTaskId() {
   return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function hasLocalMp4(task) {
+  return Boolean(task?.localMp4Path && fs.existsSync(task.localMp4Path));
+}
+
+function pickMergedStatus(saved = {}, sheet = {}) {
+  if (hasLocalMp4(saved) || hasLocalMp4(sheet)) return "downloaded";
+  if (saved.storageObject || sheet.storageObject) return "downloaded";
+
+  const savedStatus = String(saved.status || "").toLowerCase();
+  const sheetStatus = String(sheet.status || "").toLowerCase();
+  if (savedStatus === "downloaded" || savedStatus === "success") return savedStatus;
+  if (sheetStatus === "downloaded" || sheetStatus === "success") return sheetStatus;
+  return sheetStatus || savedStatus || "pending";
+}
+
 function withTaskMediaUrls(task) {
   if (!task) return task;
   const merged = { ...task };
   const id = merged.taskId || merged.id;
-  if (id && (merged.localMp4Path || merged.storageObject)) {
+
+  if (hasLocalMp4(merged)) {
+    merged.status = "downloaded";
+    if (id) merged.downloadUrl = `/api/download/${encodeURIComponent(id)}`;
+  } else if (id && merged.storageObject) {
     merged.downloadUrl = `/api/download/${encodeURIComponent(id)}`;
+    if (["running", "pending", "processing", "queued", ""].includes(String(merged.status || "").toLowerCase())) {
+      merged.status = "downloaded";
+    }
   }
+
   if (id && merged.localAudioPath && fs.existsSync(merged.localAudioPath)) {
     merged.audioUrl = `/api/tasks/${encodeURIComponent(id)}/audio`;
     merged.hasAudio = true;
@@ -165,6 +188,10 @@ app.get("/api/tasks", async (_req, res, next) => {
       byTaskId.set(task.taskId, {
         ...saved,
         ...task,
+        status: pickMergedStatus(saved, task),
+        localMp4Path: saved.localMp4Path || task.localMp4Path,
+        storageObject: saved.storageObject || task.storageObject,
+        storageBucket: saved.storageBucket || task.storageBucket,
         finalName: saved.finalName || task.fileName || saved.fileName,
       });
     }
@@ -472,6 +499,7 @@ app.post("/api/lipsync", upload.fields([
   const appId = String(req.body.appId || config.runninghubWebappId || "").trim();
   const title = String(req.body.title || "RunningHub lipsync").trim();
   const script = String(req.body.script || "").trim();
+  const prompt = String(req.body.prompt || "").trim();
   const voiceId = String(req.body.voiceId || "").trim();
   const frames = Number(req.body.frames || 1992);
   const longestSide = normalizeLongestSide(req.body.longestSide);
@@ -486,6 +514,7 @@ app.post("/api/lipsync", upload.fields([
       taskId,
       title,
       script: script || undefined,
+      prompt: prompt || undefined,
       voiceId: voiceId || undefined,
       localAudioPath: localAudioPath || undefined,
       fileName: extra.fileName || "auto-date-title.mp4",
@@ -548,6 +577,7 @@ app.post("/api/lipsync", upload.fields([
       imageName,
       audioName,
       frames,
+      prompt: prompt || undefined,
       longestSide,
     });
     const taskId = runninghubTask.taskId;
@@ -604,6 +634,7 @@ app.post("/api/lipsync", upload.fields([
       status,
       title,
       script: script || undefined,
+      prompt: prompt || undefined,
       longestSide,
       runningHubStatus,
       accepted,
@@ -691,9 +722,15 @@ app.get("/api/tasks/:taskId/runninghub-status", async (req, res, next) => {
 
     if (savedTask) {
       try {
+        let nextStatus = savedTask.status;
+        if (failed) nextStatus = "failed";
+        else if (completed && (hasLocalMp4(savedTask) || savedTask.storageObject)) nextStatus = "downloaded";
+        else if (completed) nextStatus = "running";
+        else if (accepted) nextStatus = "running";
+
         await upsertTask({
           ...savedTask,
-          status: failed ? "failed" : completed ? savedTask.status : accepted ? "running" : savedTask.status,
+          status: nextStatus,
           runningHubStatus,
           message,
         });

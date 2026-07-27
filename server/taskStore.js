@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Firestore, FieldValue } from "@google-cloud/firestore";
@@ -149,7 +150,11 @@ async function listLocalTasks(limit = 100) {
     if (!task) continue;
     const clone = { ...task };
     delete clone.runninghubApiKey;
-    if (clone.localMp4Path || clone.storageObject) {
+    const hasLocalMp4 = clone.localMp4Path && fsSync.existsSync(clone.localMp4Path);
+    if (hasLocalMp4) {
+      clone.status = "downloaded";
+      clone.downloadUrl = `/api/download/${encodeURIComponent(task.taskId)}`;
+    } else if (clone.storageObject) {
       clone.downloadUrl = `/api/download/${encodeURIComponent(task.taskId)}`;
     }
     if (clone.localAudioPath) {
