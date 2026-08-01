@@ -530,7 +530,7 @@ function renderScriptHistory(entries) {
           </div>
           <div>
             <dt>หัวข้อ</dt>
-            <dd>${escapeHtml(titles.slice(0, 3).map((title, index) => `${index + 1}. ${previewText(title, 40)}`).join(" · ") || "-")}</dd>
+            <dd>${escapeHtml(titles.slice(0, 4).map((title, index) => `${index + 1}. ${previewText(title, 40)}`).join(" · ") || "-")}</dd>
           </div>
         </dl>
       </article>
@@ -592,7 +592,7 @@ generateScriptsButton?.addEventListener("click", async () => {
     scriptTitlesWrap.hidden = true;
     scriptBodiesWrap.hidden = true;
   } finally {
-    setBusy(generateScriptsButton, false, "สร้างสคริปต์ 3 แบบ");
+    setBusy(generateScriptsButton, false, "สร้างสคริปต์ 4 แบบ");
   }
 });
 
@@ -1660,8 +1660,15 @@ burnSubtitleButton.addEventListener("click", async () => {
 
     const blob = await response.blob();
     const downloadUrl = URL.createObjectURL(blob);
-    
-    const filename = "subtitled-" + (videoFile.name || "video.mp4");
+
+    // Clean title only — no "subtitled-" prefix (Step 6 reuses this name as fallback).
+    const step4Title = (subtitleTitle?.value || "")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      || titleFromVideoFilename(videoFile.name)
+      || "video";
+    const filename = `${step4Title.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "video"}.mp4`;
     const link = document.createElement("a");
     link.href = downloadUrl;
     link.download = filename;
@@ -1802,18 +1809,27 @@ function syncIntroImageMeta() {
   if (introImageSize) introImageSize.textContent = formatFileSize(file.size);
   if (introImageMeta) introImageMeta.hidden = false;
 
-  if (introImageThumb && file.type.startsWith("image/")) {
-    if (introImageThumb._objectUrl) URL.revokeObjectURL(introImageThumb._objectUrl);
-    const url = URL.createObjectURL(file);
-    introImageThumb._objectUrl = url;
-    introImageThumb.src = url;
-    introImageThumb.hidden = false;
+  if (introImageThumb) {
+    if (file.type.startsWith("image/")) {
+      if (introImageThumb._objectUrl) URL.revokeObjectURL(introImageThumb._objectUrl);
+      const url = URL.createObjectURL(file);
+      introImageThumb._objectUrl = url;
+      introImageThumb.src = url;
+      introImageThumb.hidden = false;
+    } else {
+      if (introImageThumb._objectUrl) {
+        URL.revokeObjectURL(introImageThumb._objectUrl);
+        introImageThumb._objectUrl = "";
+      }
+      introImageThumb.removeAttribute("src");
+      introImageThumb.hidden = true;
+    }
   }
 }
 
 function syncIntroVideoMeta() {
   const uploaded = introVideoFile?.files?.[0];
-  const name = uploaded?.name || (step6VideoBlob ? (step6VideoFilename || "subtitled-video.mp4") : "");
+  const name = uploaded?.name || (step6VideoBlob ? (step6VideoFilename || "video.mp4") : "");
   if (!name) {
     if (introVideoMeta) introVideoMeta.hidden = true;
     if (introVideoName) introVideoName.textContent = "";
@@ -1879,7 +1895,7 @@ function updateIntroVideoHint() {
     return;
   }
   if (step6VideoBlob) {
-    introVideoHint.textContent = `ใช้วิดีโอจากขั้นตอนที่ 4 แล้ว: ${step6VideoFilename || "subtitled-video.mp4"}`;
+    introVideoHint.textContent = `ใช้วิดีโอจากขั้นตอนที่ 4 แล้ว: ${step6VideoFilename || "video.mp4"}`;
     syncStep6Ui();
     return;
   }
@@ -2200,6 +2216,22 @@ introVideoSourceUpload?.addEventListener("change", () => {
   syncIntroVideoSourcePanels();
 });
 
+function step6ClipTitle() {
+  const fromCover = coverTitle?.value?.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim() || "";
+  const fromStep4 = subtitleTitle?.value?.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim() || "";
+  const fromTask = taskTitleInput?.value?.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim() || "";
+  return fromCover || fromStep4 || fromTask || "";
+}
+
+function decodeResponseHeader(value) {
+  if (!value) return "";
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 introDownloadButton?.addEventListener("click", (event) => {
   if (!step6ResultObjectUrl || introDownloadButton.hidden) {
     event.preventDefault();
@@ -2241,12 +2273,18 @@ prependIntroButton.addEventListener("click", async () => {
   syncStep6Ui({ resultState: "loading" });
   setBusy(prependIntroButton, true, "กำลังสร้าง MP4...");
   try {
+    const clipTitle = step6ClipTitle()
+      || titleFromVideoFilename(video?.name || "")
+      || titleFromVideoFilename(step6VideoFilename || "")
+      || "งาน";
     const form = new FormData();
     form.set("image", image);
+    form.set("title", clipTitle);
     if (video) {
       form.set("video", video);
     } else {
-      form.set("video", step6VideoBlob, step6VideoFilename || "subtitled-video.mp4");
+      // ASCII-safe multipart filename; real Thai title goes in `title` field.
+      form.set("video", step6VideoBlob, "step6-video.mp4");
     }
 
     const baseUrl = apiBaseUrl();
@@ -2260,9 +2298,14 @@ prependIntroButton.addEventListener("click", async () => {
       throw new Error(errJson.error || "เกิดข้อผิดพลาดในการสร้าง MP4");
     }
 
+    const filename = decodeResponseHeader(response.headers.get("X-Final-Filename"))
+      || (() => {
+        const baseName = (video?.name || step6VideoFilename || "video.mp4").replace(/\.mp4$/i, "");
+        return `intro-${baseName}.mp4`;
+      })();
+    const savedPath = decodeResponseHeader(response.headers.get("X-Final-Saved-Path"));
+
     const blob = await response.blob();
-    const baseName = (video?.name || step6VideoFilename || "video.mp4").replace(/\.mp4$/i, "");
-    const filename = `intro-${baseName}.mp4`;
     const downloadUrl = URL.createObjectURL(blob);
     step6ResultObjectUrl = downloadUrl;
     const link = document.createElement("a");
@@ -2278,7 +2321,9 @@ prependIntroButton.addEventListener("click", async () => {
       introDownloadButton.hidden = false;
     }
 
-    introResult.textContent = "สร้าง MP4 สำเร็จและดาวน์โหลดแล้ว!";
+    introResult.textContent = savedPath
+      ? `สร้าง MP4 สำเร็จแล้ว: ${filename} — บันทึกที่ ${savedPath}`
+      : `สร้าง MP4 สำเร็จและดาวน์โหลดแล้ว: ${filename}`;
     syncStep6Ui({ resultState: "success" });
   } catch (error) {
     introResult.textContent = error.message;

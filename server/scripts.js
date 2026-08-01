@@ -53,7 +53,7 @@ function extractJsonObject(text) {
 
 function normalizeScriptResult(payload) {
   const titles = Array.isArray(payload?.titles)
-    ? payload.titles.map((t) => String(t || "").trim()).filter(Boolean).slice(0, 3)
+    ? payload.titles.map((t) => String(t || "").trim()).filter(Boolean).slice(0, 4)
     : [];
   const scripts = Array.isArray(payload?.scripts)
     ? payload.scripts.map((item, index) => {
@@ -64,11 +64,11 @@ function normalizeScriptResult(payload) {
         style: String(item?.style || `แบบที่ ${index + 1}`).trim(),
         body: String(item?.body || item?.text || item?.script || "").trim(),
       };
-    }).filter((s) => s.body).slice(0, 3)
+    }).filter((s) => s.body).slice(0, 4)
     : [];
 
-  if (titles.length < 3 || scripts.length < 3) {
-    throw new Error("OpenAI did not return 3 titles and 3 scripts.");
+  if (titles.length < 4 || scripts.length < 4) {
+    throw new Error("OpenAI did not return 4 titles and 4 scripts.");
   }
 
   return { titles, scripts };
@@ -92,7 +92,7 @@ export async function generateDharmaScripts({ text, apiKey } = {}) {
   }
 
   const model = config.openaiScriptModel;
-  const userContent = `ข้อความธรรมะต้นทาง:\n${sourceText}\n\nเขียนสคริปต์ 3 แบบ + หัวข้อเรื่อง 3 อัน ตามโครงสร้างที่กำหนด ตอบเป็น JSON เท่านั้น`;
+  const userContent = `ข้อความธรรมะต้นทาง:\n${sourceText}\n\nเขียนสคริปต์ 4 แบบ + หัวข้อเรื่อง 4 อัน ตามโครงสร้างที่กำหนด ตอบเป็น JSON เท่านั้น`;
 
   const body = {
     model,

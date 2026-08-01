@@ -25,6 +25,12 @@ import {
 } from "./scriptHistory.js";
 import { getRunningHubStatus, normalizeLongestSide, startRunningHubLipSync, uploadRunningHubFile } from "./runninghub.js";
 import { storedObjectExists, streamStoredObject } from "./storage.js";
+import {
+  allocateFinalMp4Path,
+  contentDispositionAttachment,
+  fixUtf8Mojibake,
+  resolveFinalMp4Title,
+} from "./finalMp4.js";
 import fs from "node:fs";
 import { exec, spawn } from "node:child_process";
 import util from "node:util";
@@ -161,6 +167,7 @@ app.get("/api/defaults", (_req, res) => {
     runninghubApiKey: config.runninghubApiKey || "",
     runninghubWebappId: config.runninghubWebappId || "1958603650090299393",
     schedulerSecret: config.schedulerSecret || "",
+    finalMp4Dir: config.finalMp4Dir || "",
   });
 });
 
@@ -1636,7 +1643,7 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
   const zoomPercentRaw = parseFloat(req.body.zoomPercent);
   const zoomPercent = Number.isFinite(zoomPercentRaw) ? Math.min(300, Math.max(100, zoomPercentRaw)) : 150;
   const brandOverlayText = String(req.body.brandText || "เณรน้อย..ร้อยธรรม").trim() || "เณรน้อย..ร้อยธรรม";
-  const instituteTextRaw = String(req.body.instituteText || "สถาบันวิปัสสนาวิชาลัย\nวัดมเหยงคณ์");
+  const instituteTextRaw = String(req.body.instituteText || "สถาบันวิปัสสนาวิชชาลัย วัดมเหยงคณ์");
   const instituteLines = splitTitleLines(instituteTextRaw);
   const titleColorRaw = req.body.titleColor || "&H00000000";
   const fontColor = /^&H[0-9A-Fa-f]{8}$/.test(req.body.color) ? req.body.color : "&H00FFFFFF";
@@ -1921,8 +1928,12 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
       });
     });
     
+    const burnBaseName = fixUtf8Mojibake(videoFile.originalname || "video.mp4").replace(/^.*[\\/]/, "");
+    const burnOutName = burnBaseName.toLowerCase().endsWith(".mp4")
+      ? burnBaseName
+      : `${burnBaseName || "video"}.mp4`;
     res.setHeader("Content-Type", "video/mp4");
-    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent("subtitled-" + (videoFile.originalname || "video.mp4"))}`);
+    res.setHeader("Content-Disposition", contentDispositionAttachment(burnOutName));
     res.setHeader("Access-Control-Expose-Headers", "X-Burn-Zoom, Content-Disposition");
     res.setHeader("X-Burn-Zoom", appliedZoomPercent > 100 ? String(appliedZoomPercent) : "off");
     if (appliedZoomPercent > 100) {
@@ -2195,10 +2206,26 @@ app.post("/api/prepend-intro", upload.fields([
       hasAudio,
     }));
 
-    const baseName = (videoFile.originalname || "video.mp4").replace(/\.mp4$/i, "");
-    const outputName = `intro-${baseName}.mp4`;
+    const titleHint = resolveFinalMp4Title(
+      req.body?.title,
+      videoFile.originalname || "",
+    );
+    const { filename: outputName, savedPath } = await allocateFinalMp4Path(
+      config.finalMp4Dir,
+      titleHint,
+    );
+    // Node path strings are Unicode; macOS APFS stores UTF-8 — keep Thai intact.
+    await fs.promises.copyFile(outputPath, savedPath);
+
     res.setHeader("Content-Type", "video/mp4");
-    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(outputName)}`);
+    res.setHeader("Content-Disposition", contentDispositionAttachment(outputName));
+    // ASCII-only header values (percent-encoded) so proxies never Latin-1-mangle Thai.
+    res.setHeader("X-Final-Filename", encodeURIComponent(outputName));
+    res.setHeader("X-Final-Saved-Path", encodeURIComponent(savedPath));
+    res.setHeader(
+      "Access-Control-Expose-Headers",
+      "Content-Disposition, X-Final-Filename, X-Final-Saved-Path",
+    );
 
     const cleanTempFiles = async () => {
       for (const file of tempFiles) {

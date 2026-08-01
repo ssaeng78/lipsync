@@ -323,8 +323,7 @@
                   </label>
                   <label class="burnFieldGrow" id="instituteFieldWrap">
                     <span>ข้อความสถาบัน (กด Enter ขึ้นบรรทัดใหม่)</span>
-                    <textarea id="instituteText" rows="2">สถาบันวิปัสสนาวิชาลัย
-วัดมเหยงคณ์</textarea>
+                    <textarea id="instituteText" rows="2">สถาบันวิปัสสนาวิชชาลัย วัดมเหยงคณ์</textarea>
                   </label>
                 </div>
                 <p class="burnHint">ตำแหน่งเดียวกับเณรน้อยร้อยธรรม เฟดเข้า-ออก 2 วิ วินาที 22–35 (คลิปสั้นกว่า 35 วิ จะเลื่อนไปช่วงท้ายคลิป) (Google Sans ขาว ไม่มีขอบ)</p>
@@ -550,8 +549,10 @@
                         <span class="step6-dropzoneTitle">ลากวางหรือคลิกเพื่ออัปโหลด</span>
                         <span class="step6-dropzoneHint">PNG / JPG / WebP</span>
                       </label>
-                      <div class="step6-fileMeta" id="introImageMeta" hidden>
-                        <img class="step6-thumb" id="introImageThumb" alt="" hidden />
+                      <div class="step6-fileMeta step6-fileMeta--imagePreview" id="introImageMeta" hidden>
+                        <div class="step6-introPreviewWrap" id="introImagePreviewWrap">
+                          <img class="step6-introPreview" id="introImageThumb" alt="ตัวอย่างรูปนำหน้า" hidden />
+                        </div>
                         <div class="step6-fileMetaText">
                           <span class="step6-fileName" id="introImageName"></span>
                           <span class="step6-fileSize" id="introImageSize"></span>
@@ -656,24 +657,24 @@
                   <h2>เขียนสคริปต์คลิปสั้น</h2>
                 </div>
               </div>
-              <p class="burnHint">วางข้อความธรรมะ แล้วกดสร้าง — ได้สคริปต์ 3 แบบ + หัวข้อเรื่อง 3 อัน (OpenAI GPT-5.6 Terra · ยาวประมาณ 50–65 วินาที)</p>
+              <p class="burnHint">วางข้อความธรรมะ แล้วกดสร้าง — ได้สคริปต์ 4 แบบ + หัวข้อเรื่อง 4 อัน (OpenAI GPT-5.6 Terra · ยาวประมาณ 50–65 วินาที)</p>
               <label>
                 <span>ข้อความธรรมะ</span>
                 <textarea id="scriptSourceText" rows="10" placeholder="วางข้อความธรรมะที่ต้องการให้เณรพูด เช่น ข้อคิดจากหลวงพ่อ หรือเนื้อหาจากหนังสือ..."></textarea>
               </label>
               <div class="subtitleActions">
-                <button id="generateScriptsButton" type="button">สร้างสคริปต์ 3 แบบ</button>
+                <button id="generateScriptsButton" type="button">สร้างสคริปต์ 4 แบบ</button>
               </div>
               <p class="result" id="scriptGenStatus"></p>
               <p class="error" id="scriptGenError"></p>
 
               <div id="scriptTitlesWrap" class="scriptResultsBlock" hidden>
-                <h3 class="scriptBlockTitle">หัวข้อเรื่อง (3 อัน)</h3>
+                <h3 class="scriptBlockTitle">หัวข้อเรื่อง (4 อัน)</h3>
                 <div id="scriptTitlesList" class="scriptTitlesList"></div>
               </div>
 
               <div id="scriptBodiesWrap" class="scriptResultsBlock" hidden>
-                <h3 class="scriptBlockTitle">สคริปต์ (3 แบบ)</h3>
+                <h3 class="scriptBlockTitle">สคริปต์ (4 แบบ)</h3>
                 <div id="scriptBodiesList" class="scriptBodiesList"></div>
               </div>
 
@@ -690,7 +691,7 @@
                 </div>
                 <button class="secondaryButton" id="refreshScriptHistoryButton" type="button">↻</button>
               </div>
-              <p class="burnHint">บันทึกอัตโนมัติเมื่อสร้างสคริปต์สำเร็จ — กดโหลดกลับเพื่อใช้ข้อความเดิม + หัวข้อ/สคริปต์ 3 แบบอีกครั้ง</p>
+              <p class="burnHint">บันทึกอัตโนมัติเมื่อสร้างสคริปต์สำเร็จ — กดโหลดกลับเพื่อใช้ข้อความเดิม + หัวข้อ/สคริปต์ 4 แบบอีกครั้ง</p>
               <p class="error" id="scriptHistoryError"></p>
               <section class="historyList" id="scriptHistoryList">
                 <div class="empty">ยังไม่มีประวัติสคริปต์</div>

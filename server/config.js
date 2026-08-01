@@ -23,6 +23,10 @@ export const config = {
   gcsBucket: process.env.GCS_BUCKET,
   gcsPrefix: process.env.GCS_PREFIX || "runninghub",
   schedulerSecret: process.env.SCHEDULER_SECRET,
+  /** Desktop folder for Step 6 final MP4 saves (date+letter+title naming). */
+  finalMp4Dir:
+    process.env.FINAL_MP4_DIR
+    || "/Users/admin/Desktop/เณร/เณรน้อยร้อยธรรม",
 };
 
 export function requireConfig(keys) {
