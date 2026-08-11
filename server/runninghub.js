@@ -10,6 +10,53 @@ function runninghubHeaders(apiKey = config.runninghubApiKey) {
   };
 }
 
+function parseRunningHubPayload(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[0]);
+  } catch {
+    return null;
+  }
+}
+
+/** Map RunningHub API payloads / raw error strings to a clear Thai message. */
+export function formatRunningHubError(payloadOrMessage, { action = "ส่งงาน" } = {}) {
+  const payload = parseRunningHubPayload(payloadOrMessage);
+  const rawText = typeof payloadOrMessage === "string"
+    ? payloadOrMessage
+    : String(payloadOrMessage?.message || payloadOrMessage?.msg || "");
+  const code = payload?.code;
+  const msg = String(payload?.msg || payload?.message || payload?.errorMessages || "").trim();
+  const lower = `${msg} ${rawText}`.toLowerCase();
+
+  if (
+    code === 812
+    || /insufficient\s+(corporate\s+)?funds|please top up|not enough (credit|balance|fund)/i.test(lower)
+  ) {
+    return "เครดิต RunningHub ไม่พอ — กรุณาเติมเงินที่บัญชีบริษัท แล้วกดโหลดกลับและส่งใหม่";
+  }
+  if (code === 421 || /api.?key|unauthorized|forbidden|invalid key/i.test(lower)) {
+    return "API key ของ RunningHub ไม่ถูกต้องหรือหมดสิทธิ์ — ตรวจสอบคีย์แล้วลองใหม่";
+  }
+  if (/quota|rate limit|too many/i.test(lower)) {
+    return "RunningHub จำกัดอัตราการเรียกชั่วคราว — รอสักครู่แล้วส่งใหม่";
+  }
+  if (msg) {
+    return `RunningHub ${action}ไม่สำเร็จ: ${msg}${code != null && code !== 0 ? ` (รหัส ${code})` : ""}`;
+  }
+  if (code != null && code !== 0) {
+    return `RunningHub ${action}ไม่สำเร็จ (รหัส ${code})`;
+  }
+  if (/runninghub (error|upload failed)/i.test(rawText)) {
+    return `RunningHub ${action}ไม่สำเร็จ`;
+  }
+  return rawText || `RunningHub ${action}ไม่สำเร็จ`;
+}
+
 async function postRunningHub(path, body, options = {}) {
   const apiKey = options.apiKey || config.runninghubApiKey;
   const baseUrl = options.baseUrl || config.runninghubBaseUrl;
@@ -24,7 +71,7 @@ async function postRunningHub(path, body, options = {}) {
 
   const payload = await response.json();
   if (!response.ok || payload.code !== 0) {
-    throw new Error(`RunningHub error: ${JSON.stringify(payload)}`);
+    throw new Error(formatRunningHubError(payload, { action: options.action || "ส่งงาน" }));
   }
   return payload.data;
 }
@@ -71,7 +118,7 @@ export async function uploadRunningHubFile({ buffer, filename, mimeType, apiKey,
   });
   const payload = await response.json();
   if (!response.ok || payload.code !== 0) {
-    throw new Error(`RunningHub upload failed: ${JSON.stringify(payload)}`);
+    throw new Error(formatRunningHubError(payload, { action: "อัปโหลดไฟล์" }));
   }
   return payload.data.fileName;
 }

@@ -23,7 +23,7 @@ import {
   listScriptHistory,
   updateScriptHistory,
 } from "./scriptHistory.js";
-import { getRunningHubStatus, normalizeLongestSide, startRunningHubLipSync, uploadRunningHubFile } from "./runninghub.js";
+import { formatRunningHubError, getRunningHubStatus, normalizeLongestSide, startRunningHubLipSync, uploadRunningHubFile } from "./runninghub.js";
 import { storedObjectExists, streamStoredObject } from "./storage.js";
 import {
   allocateFinalMp4Path,
@@ -650,13 +650,15 @@ app.post("/api/lipsync", upload.fields([
       billTaskUrl: "https://www.runninghub.ai/call-api/bill-task?tab=detail",
     });
   } catch (error) {
+    const friendlyMessage = formatRunningHubError(error.message || error, { action: "ส่งงาน" });
     await persistAttempt({
       status: "failed",
-      message: error.message || "RunningHub submit failed",
+      message: friendlyMessage,
       source: "lipsync-failed",
     }).catch((persistError) => {
       console.warn(`Could not persist failed lipsync attempt: ${persistError.message}`);
     });
+    error.message = friendlyMessage;
     error.draftTaskId = draftTaskId;
     next(error);
   }

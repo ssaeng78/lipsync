@@ -100,7 +100,7 @@ export async function syncPendingTasks() {
 
       if (String(runningHubStatus).toUpperCase() === "FAILED") {
         taskRecord.status = "failed";
-        taskRecord.message = "RunningHub reported FAILED.";
+        taskRecord.message = "RunningHub รายงานว่างานล้มเหลว — ลองโหลดกลับและส่งใหม่";
         await updateSheetTask(row.rowIndex, {
           status: "failed",
           updatedAt: nowIso(),

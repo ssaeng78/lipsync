@@ -864,6 +864,35 @@ function titleFromVideoFilename(filename) {
   return name;
 }
 
+function hasStep4VideoFile() {
+  return Boolean(subtitleVideoFile?.files?.[0]);
+}
+
+function syncStep4StartButtonPulse({ forceOff = false } = {}) {
+  if (!burnSubtitleButton) return;
+  burnSubtitleButton.classList.toggle("is-readyPulse", !forceOff && hasStep4VideoFile());
+}
+
+function setBlinking(el, on) {
+  el?.classList.toggle("is-blinking", Boolean(on));
+}
+
+function setPullCoverTitleBlinking(on) {
+  setBlinking(pullCoverTitleButton, on);
+}
+
+function setGenerateCoverBlinking(on) {
+  setBlinking(generateCoverButton, on);
+}
+
+function setPullStep4VideoBlinking(on) {
+  setBlinking(pullStep4VideoButton, on);
+}
+
+function blinkPullStep4VideoIfImageReady() {
+  if (introImageFile?.files?.[0]) setPullStep4VideoBlinking(true);
+}
+
 function fillTitleFromSelectedVideo() {
   const file = subtitleVideoFile.files?.[0];
   if (!file) return;
@@ -873,7 +902,29 @@ function fillTitleFromSelectedVideo() {
   syncCoverTitleFromStep4({ force: false });
 }
 
-subtitleVideoFile.addEventListener("change", fillTitleFromSelectedVideo);
+function onStep4VideoFileChange() {
+  fillTitleFromSelectedVideo();
+  syncStep4StartButtonPulse();
+}
+
+subtitleVideoFile.addEventListener("change", onStep4VideoFileChange);
+subtitleVideoFile.addEventListener("input", onStep4VideoFileChange);
+
+const step4VideoFilesDescriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "files");
+if (subtitleVideoFile && step4VideoFilesDescriptor?.get && step4VideoFilesDescriptor?.set) {
+  Object.defineProperty(subtitleVideoFile, "files", {
+    configurable: true,
+    get() {
+      return step4VideoFilesDescriptor.get.call(this);
+    },
+    set(value) {
+      step4VideoFilesDescriptor.set.call(this, value);
+      syncStep4StartButtonPulse();
+    },
+  });
+}
+
+syncStep4StartButtonPulse();
 
 previewTitleButton?.addEventListener("click", async () => {
   errorText.textContent = "";
@@ -1027,12 +1078,49 @@ function isActiveTask(task) {
     && status !== "hidden";
 }
 
+function humanizeTaskMessage(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  const jsonMatch = text.match(/\{[\s\S]*\}$/);
+  if (jsonMatch) {
+    try {
+      const payload = JSON.parse(jsonMatch[0]);
+      const code = payload?.code;
+      const msg = String(payload?.msg || payload?.message || "").trim();
+      const lower = msg.toLowerCase();
+      if (
+        code === 812
+        || /insufficient\s+(corporate\s+)?funds|please top up|not enough (credit|balance|fund)/i.test(lower)
+      ) {
+        return "เครดิต RunningHub ไม่พอ — กรุณาเติมเงินที่บัญชีบริษัท แล้วกดโหลดกลับและส่งใหม่";
+      }
+      if (msg) {
+        return `RunningHub ส่งงานไม่สำเร็จ: ${msg}${code != null && code !== 0 ? ` (รหัส ${code})` : ""}`;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  if (/insufficient\s+(corporate\s+)?funds|please top up/i.test(text)) {
+    return "เครดิต RunningHub ไม่พอ — กรุณาเติมเงินที่บัญชีบริษัท แล้วกดโหลดกลับและส่งใหม่";
+  }
+  return text;
+}
+
+function failureMessage(task) {
+  const status = String(task?.status || "").toLowerCase();
+  if (status !== "failed" && status !== "error") return "";
+  const humanized = humanizeTaskMessage(task?.message);
+  if (humanized && humanized !== String(task?.title || "").trim()) return humanized;
+  return "งานล้มเหลว — ลองส่งใหม่หรือลบรายการ";
+}
+
 function localFileHint(task) {
   if (isDownloadable(task)) return "";
   const status = String(task.status || "").toLowerCase();
   if (status === "expired") return "ไม่มีไฟล์ในเครื่อง (งานหมดอายุบน RunningHub)";
   if (status === "draft") return "แบบร่าง — กดโหลดกลับเพื่อใช้ใหม่";
-  if (status === "failed" || status === "error") return "งานล้มเหลว — ลองส่งใหม่หรือลบรายการ";
+  if (status === "failed" || status === "error") return failureMessage(task);
   if (status === "running" || status === "processing") {
     return "RunningHub กำลังทำคลิป (ประมาณ 30–60 นาที) · กด「เช็กตอนนี้」เพื่ออัปเดต";
   }
@@ -1128,14 +1216,17 @@ function renderRows(tasks) {
     return;
   }
 
-  historyList.innerHTML = visibleTasks.map((task) => `
+  historyList.innerHTML = visibleTasks.map((task) => {
+    const failText = failureMessage(task);
+    return `
     <article class="historyItem">
       <div class="historyMain">
         <div class="historyIdentity">
           <label class="pickBox"><input class="taskPick" type="checkbox" data-task-id="${escapeHtml(task.taskId)}" ${selectedTaskIds.has(task.taskId) ? "checked" : ""} /><span></span></label>
           <div>
           <span class="${statusClass(task.status)}">${escapeHtml(task.status || "pending")}</span>
-          <h3>${escapeHtml(task.title || task.message || task.fileName || "RunningHub task")}</h3>
+          <h3>${escapeHtml(task.title || task.fileName || "RunningHub task")}</h3>
+          ${failText ? `<p class="historyError">${escapeHtml(failText)}</p>` : ""}
           </div>
         </div>
         <div class="historyActions">
@@ -1164,7 +1255,8 @@ function renderRows(tasks) {
         </div>
       </dl>
     </article>
-  `).join("");
+  `;
+  }).join("");
 }
 
 function updateLipsyncReady() {
@@ -1555,7 +1647,8 @@ burnSubtitleButton.addEventListener("click", async () => {
   errorText.textContent = "";
   subtitleResult.textContent = "";
   subtitleResult.className = "result";
-  
+  if (hasStep4VideoFile()) syncStep4StartButtonPulse({ forceOff: true });
+
   const videoFile = subtitleVideoFile.files?.[0];
   const text = scriptText.value.trim();
   const wantTitle = includeTitle.checked;
@@ -1599,6 +1692,7 @@ burnSubtitleButton.addEventListener("click", async () => {
     return;
   }
   
+  setPullCoverTitleBlinking(true);
   setBusy(burnSubtitleButton, true, "เริ่มทำงาน ขั้นตอนที่สี่");
   const progressId = Date.now().toString();
   let pollInterval;
@@ -1912,6 +2006,7 @@ function suggestCoverForStep6(blob, filename) {
     transfer.items.add(file);
     introImageFile.files = transfer.files;
     syncStep6Ui();
+    blinkPullStep4VideoIfImageReady();
   } catch (error) {
     console.warn("Could not auto-fill Step 6 intro image:", error);
   }
@@ -2050,6 +2145,8 @@ coverOffsetY?.addEventListener("input", syncCoverControlLabels);
 syncCoverControlLabels();
 
 pullCoverTitleButton?.addEventListener("click", () => {
+  setPullCoverTitleBlinking(false);
+  setGenerateCoverBlinking(true);
   syncCoverTitleFromStep4({ force: true });
   if (coverResult) {
     coverResult.className = "result";
@@ -2092,6 +2189,7 @@ async function loadCoverFonts() {
 }
 
 generateCoverButton?.addEventListener("click", async () => {
+  setGenerateCoverBlinking(false);
   errorText.textContent = "";
   coverResult.textContent = "";
   coverResult.className = "result";
@@ -2176,6 +2274,7 @@ generateCoverButton?.addEventListener("click", async () => {
 });
 
 pullStep4VideoButton.addEventListener("click", () => {
+  setPullStep4VideoBlinking(false);
   introResult.textContent = "";
   introResult.className = "result";
   if (!step4VideoBlob) {
@@ -2198,6 +2297,7 @@ introVideoFile.addEventListener("change", () => {
 
 introImageFile?.addEventListener("change", () => {
   syncStep6Ui();
+  blinkPullStep4VideoIfImageReady();
 });
 
 useStep5CoverButton?.addEventListener("click", () => {
