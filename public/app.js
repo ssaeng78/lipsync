@@ -36,7 +36,31 @@ const includeBrandText = document.querySelector("#includeBrandText");
 const includeInstituteText = document.querySelector("#includeInstituteText");
 const instituteText = document.querySelector("#instituteText");
 const instituteFieldWrap = document.querySelector("#instituteFieldWrap");
+const DEFAULT_INSTITUTE_TEXT = "สถาบันวิปัสสนาวิชาลัย\nวัดมเหยงคณ์";
+const LEGACY_INSTITUTE_DEFAULTS = new Set([
+  "สถาบันวิปัสสนาวิชชาลัย วัดมเหยงคณ์",
+  "สถาบันวิปัสสนาวิชาลัย วัดมเหยงคณ์",
+  "สถาบันวิปัสสนาวิชชาลัย\nวัดมเหยงคณ์",
+]);
+
+(function applyInstituteTextDefault() {
+  if (!instituteText) return;
+  const normalize = (value) => String(value || "").replace(/\r\n/g, "\n").replace(/^\s+|\s+$/g, "");
+  const saved = localStorage.getItem("step4InstituteText");
+  const savedNorm = saved == null ? "" : normalize(saved);
+  if (savedNorm && !LEGACY_INSTITUTE_DEFAULTS.has(savedNorm) && savedNorm !== DEFAULT_INSTITUTE_TEXT) {
+    instituteText.value = saved;
+    return;
+  }
+  const current = normalize(instituteText.value);
+  if (!current || LEGACY_INSTITUTE_DEFAULTS.has(current)) {
+    instituteText.value = DEFAULT_INSTITUTE_TEXT;
+  }
+})();
 const titleColor = document.querySelector("#titleColor");
+const titleBgColor = document.querySelector("#titleBgColor");
+const titleBgPreset = document.querySelector("#titleBgPreset");
+const titleFont = document.querySelector("#titleFont");
 const titleFontSize = document.querySelector("#titleFontSize");
 const titleFontSizeValue = document.querySelector("#titleFontSizeValue");
 const titleStyleWrap = document.querySelector("#titleStyleWrap");
@@ -116,6 +140,9 @@ const pullCoverTitleButton = document.querySelector("#pullCoverTitleButton");
 const generateCoverButton = document.querySelector("#generateCoverButton");
 const coverPreviewWrap = document.querySelector("#coverPreviewWrap");
 const coverPreview = document.querySelector("#coverPreview");
+const coverLiveStage = document.querySelector("#coverLiveStage");
+const coverLiveStageImage = document.querySelector("#coverLiveStageImage");
+const coverLiveStageBadge = document.querySelector("#coverLiveStageBadge");
 const coverDownloadLink = document.querySelector("#coverDownloadLink");
 const coverEngineHint = document.querySelector("#coverEngineHint");
 const coverResult = document.querySelector("#coverResult");
@@ -675,6 +702,9 @@ function syncBurnOptionFields() {
   if (zoomHint) zoomHint.style.opacity = wantZoom ? "1" : "0.45";
   subtitleTitle.disabled = !wantTitle;
   titleColor.disabled = !wantTitle;
+  if (titleBgColor) titleBgColor.disabled = !wantTitle;
+  if (titleBgPreset) titleBgPreset.disabled = !wantTitle;
+  if (titleFont) titleFont.disabled = !wantTitle;
   if (titleFontSize) titleFontSize.disabled = !wantTitle;
   if (previewTitleButton) previewTitleButton.disabled = !wantTitle;
   for (const btn of [
@@ -705,6 +735,38 @@ function persistTitleFontSize() {
   localStorage.setItem("step4TitleFontSize", String(titleFontSize.value));
 }
 
+const DEFAULT_TITLE_BG_HEX = "#ecc436";
+const TITLE_BG_PRESETS = new Set(["#ecc436", "#ffffff", "#f5e6c8", "#ffb46a", "#d4a017", "#1a1a1a"]);
+
+function normalizeHexColor(value, fallback = DEFAULT_TITLE_BG_HEX) {
+  const raw = String(value || "").trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(raw)) return raw;
+  if (/^[0-9a-f]{6}$/.test(raw)) return `#${raw}`;
+  return fallback;
+}
+
+function syncTitleBgPresetFromColor() {
+  if (!titleBgColor || !titleBgPreset) return;
+  const hex = normalizeHexColor(titleBgColor.value);
+  titleBgColor.value = hex;
+  titleBgPreset.value = TITLE_BG_PRESETS.has(hex) ? hex : "custom";
+}
+
+function persistTitleStylePrefs() {
+  persistTitleFontSize();
+  if (titleColor) localStorage.setItem("step4TitleColor", titleColor.value);
+  if (titleBgColor) localStorage.setItem("step4TitleBgColor", normalizeHexColor(titleBgColor.value));
+  if (titleFont) localStorage.setItem("step4TitleFontId", titleFont.value);
+}
+
+function appendTitleStyleFields(form) {
+  form.set("titleColor", titleColor?.value || "&H00000000");
+  form.set("titleFontSize", titleFontSize?.value || "34");
+  form.set("titleBgColor", normalizeHexColor(titleBgColor?.value));
+  form.set("titleFontId", titleFont?.value || "noto-sans-thai");
+  appendTitleTransformFields(form);
+}
+
 (function restoreTitleFontSize() {
   if (!titleFontSize) return;
   const saved = parseInt(localStorage.getItem("step4TitleFontSize") || "", 10);
@@ -714,9 +776,46 @@ function persistTitleFontSize() {
   syncTitleFontSizeLabel();
 })();
 
+(function restoreTitleStylePrefs() {
+  if (titleColor) {
+    const savedColor = localStorage.getItem("step4TitleColor");
+    if (savedColor && [...titleColor.options].some((option) => option.value === savedColor)) {
+      titleColor.value = savedColor;
+    }
+  }
+  if (titleBgColor) {
+    const savedBg = localStorage.getItem("step4TitleBgColor");
+    const hex = savedBg ? normalizeHexColor(savedBg, "") : "";
+    if (hex) titleBgColor.value = hex;
+    syncTitleBgPresetFromColor();
+  }
+  if (titleFont) {
+    const savedFont = localStorage.getItem("step4TitleFontId");
+    if (savedFont && [...titleFont.options].some((option) => option.value === savedFont)) {
+      titleFont.value = savedFont;
+    }
+  }
+})();
+
 titleFontSize?.addEventListener("input", () => {
   syncTitleFontSizeLabel();
-  persistTitleFontSize();
+  persistTitleStylePrefs();
+});
+titleColor?.addEventListener("change", persistTitleStylePrefs);
+titleFont?.addEventListener("change", () => {
+  persistTitleStylePrefs();
+  if (previewTitleButton && !previewTitleButton.disabled) previewTitleButton.click();
+});
+titleBgColor?.addEventListener("input", () => {
+  syncTitleBgPresetFromColor();
+  persistTitleStylePrefs();
+});
+titleBgPreset?.addEventListener("change", () => {
+  if (!titleBgPreset || !titleBgColor) return;
+  if (titleBgPreset.value !== "custom") {
+    titleBgColor.value = normalizeHexColor(titleBgPreset.value);
+  }
+  persistTitleStylePrefs();
 });
 
 const TITLE_BAR_SCALE_MIN = 0.55;
@@ -889,6 +988,10 @@ function setPullStep4VideoBlinking(on) {
   setBlinking(pullStep4VideoButton, on);
 }
 
+function setPreviewTitleBlinking(on) {
+  setBlinking(previewTitleButton, on);
+}
+
 function blinkPullStep4VideoIfImageReady() {
   if (introImageFile?.files?.[0]) setPullStep4VideoBlinking(true);
 }
@@ -905,6 +1008,7 @@ function fillTitleFromSelectedVideo() {
 function onStep4VideoFileChange() {
   fillTitleFromSelectedVideo();
   syncStep4StartButtonPulse();
+  setPreviewTitleBlinking(hasStep4VideoFile());
 }
 
 subtitleVideoFile.addEventListener("change", onStep4VideoFileChange);
@@ -920,6 +1024,7 @@ if (subtitleVideoFile && step4VideoFilesDescriptor?.get && step4VideoFilesDescri
     set(value) {
       step4VideoFilesDescriptor.set.call(this, value);
       syncStep4StartButtonPulse();
+      setPreviewTitleBlinking(hasStep4VideoFile());
     },
   });
 }
@@ -927,6 +1032,7 @@ if (subtitleVideoFile && step4VideoFilesDescriptor?.get && step4VideoFilesDescri
 syncStep4StartButtonPulse();
 
 previewTitleButton?.addEventListener("click", async () => {
+  setPreviewTitleBlinking(false);
   errorText.textContent = "";
   subtitleResult.textContent = "";
   subtitleResult.className = "result";
@@ -942,9 +1048,7 @@ previewTitleButton?.addEventListener("click", async () => {
   try {
     const form = new FormData();
     form.set("title", titleText);
-    form.set("titleColor", titleColor.value);
-    form.set("titleFontSize", titleFontSize?.value || "34");
-    appendTitleTransformFields(form);
+    appendTitleStyleFields(form);
     const videoFile = subtitleVideoFile.files?.[0];
     if (videoFile) {
       form.set("video", videoFile);
@@ -1709,9 +1813,7 @@ burnSubtitleButton.addEventListener("click", async () => {
     // Always send both fields (do not rely on enabled inputs) so the server can apply static zoom.
     form.set("includeZoom", wantZoom ? "1" : "0");
     form.set("zoomPercent", String(wantZoom ? zoomPercentSafe : 100));
-    form.set("titleColor", titleColor.value);
-    form.set("titleFontSize", titleFontSize?.value || "34");
-    appendTitleTransformFields(form);
+    appendTitleStyleFields(form);
     form.set("color", subtitleColor.value);
     form.set("size", subtitleSize.value);
     form.set("font", subtitleFont.value);
@@ -2032,6 +2134,51 @@ function setCoverPreviewStatus(state, label) {
   coverPreviewStatus.textContent = label;
 }
 
+const COVER_TEMPLATE_LABELS = {
+  "1": "แม่แบบ 1 — สวนเขียว",
+  "2": "แม่แบบ 2 — โบราณสถาน",
+  "3": "แม่แบบ 3 — อยุธยา",
+  "4": "แม่แบบ 4",
+  "5": "แม่แบบ 5",
+  "6": "แม่แบบ 6",
+};
+
+function selectedCoverTemplate() {
+  const checked = document.querySelector('input[name="coverTemplate"]:checked');
+  const option = checked?.closest(".coverTemplateOption");
+  const image = option?.querySelector(".coverTemplateThumb");
+  const id = checked?.value || "1";
+  return {
+    id,
+    src: image?.getAttribute("src") || "/assets/cover-template.png",
+    label: option?.getAttribute("title") || COVER_TEMPLATE_LABELS[id] || `แม่แบบ ${id}`,
+  };
+}
+
+function syncCoverLiveStage({ keepResult = true } = {}) {
+  const template = selectedCoverTemplate();
+  if (coverLiveStageImage) {
+    coverLiveStageImage.src = template.src;
+    coverLiveStageImage.alt = template.label;
+  }
+  if (coverLiveStageBadge) coverLiveStageBadge.textContent = template.label;
+  if (coverLiveStage) coverLiveStage.setAttribute("aria-label", `ตัวอย่างเคลื่อนไหว ${template.label}`);
+  document.querySelectorAll(".coverTemplateOption").forEach((opt) => {
+    opt.classList.toggle("coverTemplateOption--selected", opt.querySelector('input[name="coverTemplate"]')?.checked);
+  });
+  if (!keepResult && coverPreview) {
+    coverPreview.hidden = true;
+    coverPreview.removeAttribute("src");
+    coverPreviewWrap?.classList.remove("has-result");
+    if (coverPreviewEmpty) coverPreviewEmpty.hidden = false;
+    if (coverPreviewStatus?.dataset.state !== "loading") {
+      setCoverPreviewStatus("idle", template.label);
+    }
+  } else if (coverPreviewStatus?.dataset.state === "idle") {
+    setCoverPreviewStatus("idle", template.label);
+  }
+}
+
 function syncCoverControlLabels() {
   if (coverFontSizeValue && coverFontSize) {
     const size = Number(coverFontSize.value);
@@ -2138,7 +2285,17 @@ coverPositionReset?.addEventListener("click", () => {
   syncCoverControlLabels();
 });
 
+document.querySelectorAll('input[name="coverTemplate"]').forEach((radio) => {
+  radio.addEventListener("change", () => {
+    syncCoverLiveStage({ keepResult: false });
+  });
+});
+syncCoverLiveStage();
+
 coverFontSize?.addEventListener("input", syncCoverControlLabels);
+coverFont?.addEventListener("change", () => {
+  if (generateCoverButton && !generateCoverButton.disabled) generateCoverButton.click();
+});
 coverLineSpacing?.addEventListener("input", syncCoverControlLabels);
 coverOffsetX?.addEventListener("input", syncCoverControlLabels);
 coverOffsetY?.addEventListener("input", syncCoverControlLabels);
@@ -2205,14 +2362,21 @@ generateCoverButton?.addEventListener("click", async () => {
 
   setBusy(generateCoverButton, true, "กำลังสร้างรูปหน้าปก...");
   setCoverPreviewStatus("loading", "กำลังสร้างรูป");
+  coverPreviewWrap?.classList.add("is-generating");
+  coverPreviewWrap?.classList.remove("has-result");
+  if (coverPreview) coverPreview.hidden = true;
+  if (coverPreviewEmpty) coverPreviewEmpty.hidden = false;
   try {
     const baseUrl = apiBaseUrl();
+    const checkedTemplate = document.querySelector('input[name="coverTemplate"]:checked');
+    const templateId = checkedTemplate ? checkedTemplate.value : "1";
     const response = await fetch(`${baseUrl}/api/covers`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: titleText,
         mode: "step5",
+        templateId,
         preferOpenAI: "0",
         fontId: coverFont?.value || "google-sans-variable",
         fontSize: Number(coverFontSize?.value || 48),
@@ -2246,7 +2410,10 @@ generateCoverButton?.addEventListener("click", async () => {
     coverPreview.src = objectUrl;
     coverPreview.hidden = false;
     if (coverPreviewEmpty) coverPreviewEmpty.hidden = true;
-    if (coverPreviewWrap) coverPreviewWrap.hidden = false;
+    if (coverPreviewWrap) {
+      coverPreviewWrap.hidden = false;
+      coverPreviewWrap.classList.add("has-result");
+    }
 
     coverDownloadLink.href = objectUrl;
     coverDownloadLink.download = filename;
@@ -2269,6 +2436,7 @@ generateCoverButton?.addEventListener("click", async () => {
     coverResult.textContent = error.message;
     coverResult.className = "result error";
   } finally {
+    coverPreviewWrap?.classList.remove("is-generating");
     setBusy(generateCoverButton, false, "เริ่มสร้างรูปหน้าปก");
   }
 });

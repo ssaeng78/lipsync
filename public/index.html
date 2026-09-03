@@ -197,6 +197,7 @@
 
             <hr class="stepDivider" aria-hidden="true" />
 
+            <div class="studioLower">
             <article class="stepPanel">
               <div class="stepHeader">
                 <span class="stepNumber">4</span>
@@ -228,7 +229,7 @@
                     </div>
 
                     <div class="titleEditorCard titleEditorCard--style">
-                      <h3 class="titleEditorCardHeading">สีและขนาดตัวอักษร</h3>
+                      <h3 class="titleEditorCardHeading">สี ฟอนต์ และขนาดตัวอักษร</h3>
                       <div class="titleStyleRow" id="titleStyleWrap">
                         <label id="titleColorWrap">
                           <span>สีตัวอักษร</span>
@@ -241,12 +242,42 @@
                             <option value="&H007FA143">เขียว (Green)</option>
                           </select>
                         </label>
+                        <label id="titleBgColorWrap">
+                          <span>สีพื้นหลังแถบ</span>
+                          <div class="titleBgColorControls">
+                            <input id="titleBgColor" type="color" value="#ecc436" title="เลือกสีพื้นหลังแถบ" />
+                            <select id="titleBgPreset" aria-label="สีพื้นหลังแถบที่กำหนดไว้">
+                              <option value="#ecc436" selected>เหลือง (ค่าเริ่มต้น)</option>
+                              <option value="#ffffff">ขาว</option>
+                              <option value="#f5e6c8">ครีม</option>
+                              <option value="#ffb46a">ส้ม</option>
+                              <option value="#d4a017">ทอง</option>
+                              <option value="#1a1a1a">ดำ</option>
+                              <option value="custom">กำหนดเอง</option>
+                            </select>
+                          </div>
+                        </label>
                         <label class="titleFontSizeField">
                           <span>ขนาดตัวอักษร</span>
                           <div class="titleFontSizeControls">
                             <input id="titleFontSize" type="range" min="22" max="56" step="1" value="34" />
                             <output id="titleFontSizeValue" for="titleFontSize">34</output>
                           </div>
+                        </label>
+                        <label id="titleFontWrap">
+                          <span>รูปแบบอักษร (Font)</span>
+                          <select id="titleFont">
+                            <option value="noto-sans-thai" selected>Noto Sans Thai (หัวกลม)</option>
+                            <option value="google-sans">Google Sans</option>
+                            <option value="google-sans-variable">Google Sans Variable</option>
+                            <option value="kanit">Kanit</option>
+                            <option value="adirek-sans">Adirek Sans</option>
+                            <option value="phongphrai-lite-regular">Phongphrai Lite Regular</option>
+                            <option value="phongphrai-lite-medium">Phongphrai Lite Medium</option>
+                            <option value="phongphrai-lite-semibold">Phongphrai Lite SemiBold</option>
+                            <option value="tahoma">Tahoma</option>
+                            <option value="thonburi">Thonburi (มีหัว)</option>
+                          </select>
                         </label>
                       </div>
                     </div>
@@ -294,7 +325,7 @@
                       <details class="titleHelpDetails">
                         <summary>คำแนะนำ</summary>
                         <ul class="titleHelpList">
-                          <li>แถบเหลืองอยู่ด้านบนของเฟรม · ตัวอักษรอยู่กลางแถบ</li>
+                          <li>แถบพื้นหลังอยู่ด้านบนของเฟรม · ตัวอักษรอยู่กลางแถบ · เปลี่ยนสี/ฟอนต์ได้</li>
                           <li>ตัด ~2 บรรทัดอัตโนมัติ (หรือตาม Enter)</li>
                           <li>ปรับขนาดตัวอักษร · ย่อ/ขยายแถบ · เลื่อนด้วย D-pad</li>
                           <li>พรีวิวก่อนเบิร์น — แสดงวินาที 2–10</li>
@@ -313,7 +344,7 @@
                     <input id="includeBrandText" type="checkbox" />
                     <span>ใส่ข้อความเณรน้อย..ร้อยธรรม (วินาที 12–20)</span>
                   </label>
-                  <p class="burnHint">ข้อความขาว เกือบชิดซ้าย ชิดด้านบน (~11%) ไม่มีขอบ แสดงเฉพาะวินาทีที่ 12–20 (Google Sans)</p>
+                  <p class="burnHint">ข้อความขาว เกือบชิดซ้าย ชิดด้านบน (~11%) มีขอบดำ 1px แสดงเฉพาะวินาทีที่ 12–20 (Google Sans)</p>
                 </div>
               </div>
 
@@ -325,10 +356,11 @@
                   </label>
                   <label class="burnFieldGrow" id="instituteFieldWrap">
                     <span>ข้อความสถาบัน (กด Enter ขึ้นบรรทัดใหม่)</span>
-                    <textarea id="instituteText" rows="2">สถาบันวิปัสสนาวิชชาลัย วัดมเหยงคณ์</textarea>
+                    <textarea id="instituteText" rows="2">สถาบันวิปัสสนาวิชาลัย
+วัดมเหยงคณ์</textarea>
                   </label>
                 </div>
-                <p class="burnHint">ตำแหน่งเดียวกับเณรน้อยร้อยธรรม เฟดเข้า-ออก 2 วิ วินาที 22–35 (คลิปสั้นกว่า 35 วิ จะเลื่อนไปช่วงท้ายคลิป) (Google Sans ขาว ไม่มีขอบ)</p>
+                <p class="burnHint">ตำแหน่งเดียวกับเณรน้อยร้อยธรรม เฟดเข้า-ออก 2 วิ วินาที 22–35 (คลิปสั้นกว่า 35 วิ จะเลื่อนไปช่วงท้ายคลิป) (Google Sans ขาว มีขอบดำ 1px)</p>
               </div>
 
               <hr class="burnDivider" />
@@ -409,6 +441,42 @@
                   <div class="coverEditorControls">
                     <div class="coverEditorSecondary">
                       <button id="pullCoverTitleButton" class="secondaryButton" type="button">ดึงจากขั้นตอนที่ 4</button>
+                    </div>
+
+                    <div class="coverEditorCard coverEditorCard--template">
+                      <h3 class="coverEditorCardHeading">เลือกแม่แบบหน้าปก</h3>
+                      <div class="coverTemplatePicker" id="coverTemplatePicker" role="radiogroup" aria-label="เลือกแม่แบบหน้าปก">
+                        <label class="coverTemplateOption coverTemplateOption--selected" title="แม่แบบ 1 — สวนเขียว">
+                          <input type="radio" name="coverTemplate" value="1" checked />
+                          <img src="/assets/cover-template.png" alt="แม่แบบ 1" class="coverTemplateThumb" />
+                          <span>แม่แบบ 1</span>
+                        </label>
+                        <label class="coverTemplateOption" title="แม่แบบ 2 — โบราณสถาน">
+                          <input type="radio" name="coverTemplate" value="2" />
+                          <img src="/assets/cover-template-2.png" alt="แม่แบบ 2" class="coverTemplateThumb" />
+                          <span>แม่แบบ 2</span>
+                        </label>
+                        <label class="coverTemplateOption" title="แม่แบบ 3 — อยุธยา">
+                          <input type="radio" name="coverTemplate" value="3" />
+                          <img src="/assets/cover-template-3.png" alt="แม่แบบ 3" class="coverTemplateThumb" />
+                          <span>แม่แบบ 3</span>
+                        </label>
+                        <label class="coverTemplateOption" title="แม่แบบ 4">
+                          <input type="radio" name="coverTemplate" value="4" />
+                          <img src="/assets/cover-template-4.png" alt="แม่แบบ 4" class="coverTemplateThumb" />
+                          <span>แม่แบบ 4</span>
+                        </label>
+                        <label class="coverTemplateOption" title="แม่แบบ 5">
+                          <input type="radio" name="coverTemplate" value="5" />
+                          <img src="/assets/cover-template-5.png" alt="แม่แบบ 5" class="coverTemplateThumb" />
+                          <span>แม่แบบ 5</span>
+                        </label>
+                        <label class="coverTemplateOption" title="แม่แบบ 6">
+                          <input type="radio" name="coverTemplate" value="6" />
+                          <img src="/assets/cover-template-6.png" alt="แม่แบบ 6" class="coverTemplateThumb" />
+                          <span>แม่แบบ 6</span>
+                        </label>
+                      </div>
                     </div>
 
                     <div class="coverEditorCard coverEditorCard--text">
@@ -502,11 +570,17 @@
                     <div class="coverEditorCard coverEditorCard--preview">
                       <div class="coverPreviewHeader">
                         <h3 class="coverEditorCardHeading">ตัวอย่างหน้าปก</h3>
-                        <span class="coverPreviewStatus" id="coverPreviewStatus" data-state="idle">ยังไม่ได้สร้างรูป</span>
+                        <span class="coverPreviewStatus" id="coverPreviewStatus" data-state="idle">แม่แบบ 1 — สวนเขียว</span>
                       </div>
                       <div id="coverPreviewWrap" class="coverPreviewWrap">
+                        <div class="coverLiveStage" id="coverLiveStage">
+                          <img class="coverLiveStageImage" id="coverLiveStageImage" alt="" />
+                          <div class="coverLiveStageGlow" aria-hidden="true"></div>
+                          <div class="coverLiveStageRing" aria-hidden="true"></div>
+                          <span class="coverLiveStageBadge" id="coverLiveStageBadge">แม่แบบ 1 — สวนเขียว</span>
+                        </div>
                         <img id="coverPreview" alt="ตัวอย่างรูปหน้าปก" hidden />
-                        <p class="coverPreviewEmpty" id="coverPreviewEmpty">กด “เริ่มสร้างรูปหน้าปก” เพื่อสร้างภาพจากข้อความด้านซ้าย</p>
+                        <p class="coverPreviewEmpty" id="coverPreviewEmpty">กด “เริ่มสร้างรูปหน้าปก” เพื่อใส่ข้อความลงบนแม่แบบที่เลือก</p>
                       </div>
                       <div class="coverPreviewActions">
                         <button id="generateCoverButton" type="button">เริ่มสร้างรูปหน้าปก</button>
@@ -534,10 +608,10 @@
                 <span class="stepNumber">6</span>
                 <div>
                   <p class="stepKicker">Cover intro</p>
-                  <h2>แปะรูปนำหน้าคลิป (3 วินาที)</h2>
+                  <h2>แปะรูปนำหน้าคลิป (2.5 วินาที)</h2>
                 </div>
               </div>
-              <p class="burnHint introSubtitle">ใส่รูปนิ่ง ~3 วินาทีก่อนคลิป แล้วส่งออกเป็น MP4 (เสียงมาจากคลิปวิดีโอเท่านั้น) — ถ้าเพิ่งสร้างหน้าปกในขั้นตอนที่ 5 ระบบจะแนะนำรูปนั้นให้อัตโนมัติ</p>
+              <p class="burnHint introSubtitle">ใส่รูปนิ่ง ~2.5 วินาทีก่อนคลิป แล้วส่งออกเป็น MP4 (เสียงมาจากคลิปวิดีโอเท่านั้น) — ถ้าเพิ่งสร้างหน้าปกในขั้นตอนที่ 5 ระบบจะแนะนำรูปนั้นให้อัตโนมัติ</p>
 
               <div class="introEditor">
                 <div class="introEditorLayout">
@@ -598,7 +672,7 @@
                       <dl class="step6-settingsList">
                         <div class="step6-settingsRow">
                           <dt>รูปนำหน้า</dt>
-                          <dd>3 วินาที</dd>
+                          <dd>2.5 วินาที</dd>
                         </div>
                         <div class="step6-settingsRow">
                           <dt>ผลลัพธ์</dt>
@@ -615,7 +689,7 @@
                       </div>
                       <div class="step6-timeline" aria-hidden="true">
                         <div class="step6-timelineSeg step6-timelineSeg--intro">
-                          <span class="step6-timelineLabel">รูปนำหน้า 3 วิ</span>
+                          <span class="step6-timelineLabel">รูปนำหน้า 2.5 วิ</span>
                         </div>
                         <div class="step6-timelineSeg step6-timelineSeg--main">
                           <span class="step6-timelineLabel">วิดีโอหลัก</span>
@@ -646,6 +720,7 @@
                 </div>
               </div>
             </article>
+            </div>
           </section>
         </div>
 
