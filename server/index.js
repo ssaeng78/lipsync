@@ -14,6 +14,7 @@ import {
   generateStep5Cover,
   listCoverFonts,
 } from "./covers.js";
+import { COVER_SPARKLE_DURATION_SEC, renderCoverSparkleMp4FromBuffer } from "./sparkleCover.js";
 import { generateElevenLabsSpeech } from "./elevenlabs.js";
 import { adjustDharmaScript, generateDharmaScripts } from "./scripts.js";
 import {
@@ -463,6 +464,8 @@ app.post("/api/covers", upload.single("template"), async (req, res, next) => {
     const fontId = req.body.fontId;
     const offsetX = req.body.offsetX;
     const offsetY = req.body.offsetY;
+    // Default template is 1 (covers.js will map "2..6" to files).
+    const templateId = String(req.body.templateId || "1");
 
     if (!title) {
       res.status(400).json({ error: "title is required." });
@@ -479,7 +482,17 @@ app.post("/api/covers", upload.single("template"), async (req, res, next) => {
         lineSpacing,
         offsetX,
         offsetY,
+        templateId,
       });
+      try {
+        const sparkle = await renderCoverSparkleMp4FromBuffer(
+          Buffer.from(result.imageBase64, "base64"),
+          result.filename,
+        );
+        Object.assign(result, sparkle);
+      } catch (sparkleError) {
+        result.sparkleError = sparkleError.message;
+      }
       res.status(201).json(result);
       return;
     }
@@ -1098,6 +1111,20 @@ function getBrandFontPath(fontFilePath) {
   return brandFontCandidates.find((candidate) => fs.existsSync(candidate)) || fontFilePath;
 }
 
+const TITLE_FONT_CATALOG = [
+  { id: "noto-sans-thai", file: "NotoSansThai-Regular.ttf" },
+  { id: "google-sans", file: "GoogleSans-Regular.ttf" },
+  { id: "google-sans-variable", file: "GoogleSans-Variable.ttf" },
+  { id: "kanit", file: "Kanit-Regular.ttf" },
+  { id: "adirek-sans", file: "AdirekSans-Regular.ttf" },
+  { id: "phongphrai-lite-regular", file: "PhongphraiLite-Regular.otf" },
+  { id: "phongphrai-lite-medium", file: "PhongphraiLite-Medium.otf" },
+  { id: "phongphrai-lite-semibold", file: "PhongphraiLite-SemiBold.otf" },
+  { id: "tahoma", file: "Tahoma.ttf" },
+  { id: "thonburi", file: "Thonburi.ttc" },
+];
+const DEFAULT_TITLE_FONT_ID = "noto-sans-thai";
+
 /** Regular-weight Thai looped-head (หัวกลม) sans for title highlight boxes — not Bold.
  * Prefer static TTFs: variable fonts can ignore SVG font-size in librsvg/Sharp. */
 function getTitleFontPath(fallbackFontPath) {
@@ -1111,6 +1138,16 @@ function getTitleFontPath(fallbackFontPath) {
     path.join(__dirname, "..", "fonts", "Thonburi.ttc"),
   ];
   return titleFontCandidates.find((candidate) => fs.existsSync(candidate)) || fallbackFontPath;
+}
+
+function resolveTitleFontPath(fontId, fallbackFontPath) {
+  const wanted = String(fontId || "").trim();
+  const match = TITLE_FONT_CATALOG.find((entry) => entry.id === wanted);
+  if (match) {
+    const candidate = path.join(__dirname, "..", "fonts", match.file);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return getTitleFontPath(fallbackFontPath);
 }
 
 function escapeXml(value) {
@@ -1132,6 +1169,20 @@ const DEFAULT_TITLE_BAR_SCALE = 1;
 const DEFAULT_TITLE_OFFSET_X = 0;
 const DEFAULT_TITLE_OFFSET_Y = 0;
 const TITLE_YELLOW = { r: 236, g: 196, b: 54, alpha: 1 };
+const DEFAULT_TITLE_BG_HEX = "#ecc436";
+
+function parseTitleBgColor(raw) {
+  const value = String(raw || "").trim();
+  const match = value.match(/^#?([0-9A-Fa-f]{6})$/);
+  if (!match) return TITLE_YELLOW;
+  const n = parseInt(match[1], 16);
+  return {
+    r: (n >> 16) & 255,
+    g: (n >> 8) & 255,
+    b: n & 255,
+    alpha: 1,
+  };
+}
 
 function parseTitleFontSize(raw) {
   const n = parseInt(raw, 10);
@@ -1315,6 +1366,8 @@ async function buildTitleHighlightOverlay({
   titleBarScale = DEFAULT_TITLE_BAR_SCALE,
   titleOffsetX = DEFAULT_TITLE_OFFSET_X,
   titleOffsetY = DEFAULT_TITLE_OFFSET_Y,
+  titleBgColor = TITLE_YELLOW,
+  titleFontId = DEFAULT_TITLE_FONT_ID,
   fontFilePath,
 }) {
   const scale = height / 832;
@@ -1331,7 +1384,7 @@ async function buildTitleHighlightOverlay({
   const fullSafeWidth = Math.max(140, width - sideMargin * 2);
   const maxBoxWidth = Math.max(120, Math.round(fullSafeWidth * barScale));
   const charWidth = Math.max(9, titleFontSize * 0.62);
-  const titleFontSource = getTitleFontPath(fontFilePath);
+  const titleFontSource = resolveTitleFontPath(titleFontId, fontFilePath);
   let maxCharsPerLine = Math.max(
     8,
     Math.floor((maxBoxWidth - titlePadX * 2) / charWidth)
@@ -1349,6 +1402,7 @@ async function buildTitleHighlightOverlay({
     fontPath: titleFontSource,
     fontSize: titleFontSize,
     textColorRgb: titleColorRgb,
+    boxColor: titleBgColor,
     paddingX: titlePadX,
     paddingY: titlePadY,
     lineGap: titleLineGap,
@@ -1370,6 +1424,7 @@ async function buildTitleHighlightOverlay({
         fontPath: titleFontSource,
         fontSize: titleFontSize,
         textColorRgb: titleColorRgb,
+        boxColor: titleBgColor,
         paddingX: titlePadX,
         paddingY: titlePadY,
         lineGap: titleLineGap,
@@ -1549,6 +1604,8 @@ app.post("/api/preview-title", upload.single("video"), async (req, res, next) =>
   const titleBarScale = parseTitleBarScale(req.body.titleBarScale);
   const titleOffsetX = parseTitleOffsetX(req.body.titleOffsetX);
   const titleOffsetY = parseTitleOffsetY(req.body.titleOffsetY);
+  const titleBgColor = parseTitleBgColor(req.body.titleBgColor || DEFAULT_TITLE_BG_HEX);
+  const titleFontId = String(req.body.titleFontId || DEFAULT_TITLE_FONT_ID).trim() || DEFAULT_TITLE_FONT_ID;
   const titleColorRgb = assColorToRgb(titleFontColor);
   const fontFilePath = path.join(__dirname, "..", "fonts", "Tahoma.ttf");
   const id = Date.now();
@@ -1597,6 +1654,8 @@ app.post("/api/preview-title", upload.single("video"), async (req, res, next) =>
       titleBarScale,
       titleOffsetX,
       titleOffsetY,
+      titleBgColor,
+      titleFontId,
       fontFilePath,
     });
 
@@ -1645,7 +1704,7 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
   const zoomPercentRaw = parseFloat(req.body.zoomPercent);
   const zoomPercent = Number.isFinite(zoomPercentRaw) ? Math.min(300, Math.max(100, zoomPercentRaw)) : 150;
   const brandOverlayText = String(req.body.brandText || "เณรน้อย..ร้อยธรรม").trim() || "เณรน้อย..ร้อยธรรม";
-  const instituteTextRaw = String(req.body.instituteText || "สถาบันวิปัสสนาวิชชาลัย วัดมเหยงคณ์");
+  const instituteTextRaw = String(req.body.instituteText || "สถาบันวิปัสสนาวิชาลัย\nวัดมเหยงคณ์");
   const instituteLines = splitTitleLines(instituteTextRaw);
   const titleColorRaw = req.body.titleColor || "&H00000000";
   const fontColor = /^&H[0-9A-Fa-f]{8}$/.test(req.body.color) ? req.body.color : "&H00FFFFFF";
@@ -1654,6 +1713,8 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
   const titleBarScale = parseTitleBarScale(req.body.titleBarScale);
   const titleOffsetX = parseTitleOffsetX(req.body.titleOffsetX);
   const titleOffsetY = parseTitleOffsetY(req.body.titleOffsetY);
+  const titleBgColor = parseTitleBgColor(req.body.titleBgColor || DEFAULT_TITLE_BG_HEX);
+  const titleFontId = String(req.body.titleFontId || DEFAULT_TITLE_FONT_ID).trim() || DEFAULT_TITLE_FONT_ID;
   const fontSize = parseInt(req.body.size, 10) || 18;
   const fontName = /^[a-zA-Z0-9\s-]+$/.test(req.body.font) ? req.body.font : "Arial";
   const progressId = req.body.progressId || String(Date.now());
@@ -1752,6 +1813,8 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
         titleBarScale,
         titleOffsetX,
         titleOffsetY,
+        titleBgColor,
+        titleFontId,
         fontFilePath,
       });
       const titlePngPath = path.join("/tmp", `title-${id}.png`);
@@ -1804,9 +1867,9 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
       await fs.promises.writeFile(brandPath, brandOverlayText, "utf-8");
       textFilesToCleanup.push(brandPath);
 
-      // White brand line, no outline, upper-left (~11% from left, ~11% from top), seconds 12–20.
+      // White brand line with ~1px black stroke, upper-left (~11% from left, ~11% from top), seconds 12–20.
       drawtextFilters.push(
-        `drawtext=fontfile='${brandFontPath}':textfile='${brandPath}':x=${overlayX}:y=${overlayY0}:fontsize=${brandFontSize}:fontcolor=white:borderw=0:line_spacing=${brandLineSpacing}:enable='between(t,${BRAND_START},${BRAND_END})'`
+        `drawtext=fontfile='${brandFontPath}':textfile='${brandPath}':x=${overlayX}:y=${overlayY0}:fontsize=${brandFontSize}:fontcolor=white:borderw=1:bordercolor=black:line_spacing=${brandLineSpacing}:enable='between(t,${BRAND_START},${BRAND_END})'`
       );
     }
 
@@ -1824,7 +1887,7 @@ app.post("/api/burn-subtitles", upload.single("video"), async (req, res, next) =
           ? overlayY0
           : `${overlayY0}+${lineIndex * brandLineStep}`;
         drawtextFilters.push(
-          `drawtext=fontfile='${brandFontPath}':textfile='${institutePath}':x=${overlayX}:y=${lineY}:fontsize=${brandFontSize}:fontcolor=white:borderw=0:alpha='${instituteAlpha}':enable='${instituteEnable}'`
+          `drawtext=fontfile='${brandFontPath}':textfile='${institutePath}':x=${overlayX}:y=${lineY}:fontsize=${brandFontSize}:fontcolor=white:borderw=1:bordercolor=black:alpha='${instituteAlpha}':enable='${instituteEnable}'`
         );
       }
     }
@@ -2042,7 +2105,7 @@ app.post("/api/transcribe", upload.single("file"), async (req, res, next) => {
   }
 });
 
-const INTRO_DURATION_SEC = 3;
+const INTRO_DURATION_SEC = COVER_SPARKLE_DURATION_SEC;
 
 async function probeVideoMeta(videoPath) {
   let stderrOutput = "";
@@ -2117,7 +2180,7 @@ function runFfmpeg(args) {
   });
 }
 
-function buildPrependIntroFfmpegArgs(imagePath, videoPath, outputPath, { width, height, fps, hasAudio }) {
+function buildPrependIntroFfmpegArgs(introVideoPath, videoPath, outputPath, { width, height, fps, hasAudio }) {
   const fpsStr = String(fps);
   const gop = String(Math.max(1, Math.round(fps * 2)));
   const scalePad = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
@@ -2128,10 +2191,7 @@ function buildPrependIntroFfmpegArgs(imagePath, videoPath, outputPath, { width, 
 
   const args = [
     "-y",
-    "-loop", "1",
-    "-t", String(INTRO_DURATION_SEC),
-    "-framerate", fpsStr,
-    "-i", imagePath,
+    "-i", introVideoPath,
     "-i", videoPath,
   ];
 
@@ -2182,9 +2242,10 @@ app.post("/api/prepend-intro", upload.fields([
   const videoFile = req.files?.video?.[0];
   const id = Date.now();
   const imagePath = path.join("/tmp", `intro-image-${id}${path.extname(imageFile?.originalname || ".png")}`);
+  const sparklePath = path.join("/tmp", `intro-sparkle-${id}.mp4`);
   const videoPath = path.join("/tmp", `intro-video-${id}.mp4`);
   const outputPath = path.join("/tmp", `intro-output-${id}.mp4`);
-  const tempFiles = [imagePath, videoPath, outputPath];
+  const tempFiles = [imagePath, sparklePath, videoPath, outputPath];
 
   if (!imageFile) {
     res.status(400).json({ error: "intro image is required." });
@@ -2200,10 +2261,19 @@ app.post("/api/prepend-intro", upload.fields([
     await fs.promises.writeFile(videoPath, videoFile.buffer);
 
     const { width, height, fps } = await probeVideoMeta(videoPath);
+    const even = (value) => {
+      const size = Math.max(2, Math.round(Number(value) || 2));
+      return size % 2 === 0 ? size : size + 1;
+    };
     const hasAudio = await videoHasAudioStream(videoPath);
-    await runFfmpeg(buildPrependIntroFfmpegArgs(imagePath, videoPath, outputPath, {
-      width,
-      height,
+    await renderCoverSparkleMp4FromBuffer(imageFile.buffer, `intro-${id}.png`, {
+      outputPath: sparklePath,
+      width: even(width),
+      height: even(height),
+    });
+    await runFfmpeg(buildPrependIntroFfmpegArgs(sparklePath, videoPath, outputPath, {
+      width: even(width),
+      height: even(height),
       fps,
       hasAudio,
     }));

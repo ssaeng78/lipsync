@@ -1428,6 +1428,20 @@ audio { width: 100%; min-height: 44px; accent-color: var(--accent-secondary); }
   height: min(68vh, 680px);
 }
 
+.coverPreviewWrap .coverPreviewVideo {
+  width: 100%;
+  height: min(68vh, 680px);
+  object-fit: contain;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--surface-input);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+}
+
+.coverPreviewWrap.has-video #coverPreview {
+  display: none;
+}
+
 .coverPreviewWrap .coverLiveStageImage {
   height: auto;
   border: 0;

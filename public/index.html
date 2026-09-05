@@ -580,18 +580,21 @@
                           <span class="coverLiveStageBadge" id="coverLiveStageBadge">แม่แบบ 1 — สวนเขียว</span>
                         </div>
                         <img id="coverPreview" alt="ตัวอย่างรูปหน้าปก" hidden />
-                        <p class="coverPreviewEmpty" id="coverPreviewEmpty">กด “เริ่มสร้างรูปหน้าปก” เพื่อใส่ข้อความลงบนแม่แบบที่เลือก</p>
+                        <video id="coverPreviewVideo" class="coverPreviewVideo" muted loop playsinline hidden></video>
+                        <p class="coverPreviewEmpty" id="coverPreviewEmpty">กด “เริ่มสร้างรูปหน้าปก” เพื่อใส่ข้อความลงบนแม่แบบที่เลือก แล้วได้คลิปดาวกระพริบ</p>
                       </div>
                       <div class="coverPreviewActions">
                         <button id="generateCoverButton" type="button">เริ่มสร้างรูปหน้าปก</button>
                         <a id="coverDownloadLink" class="driveLink secondary coverDownloadLink" href="#" download="cover.png" hidden>ดาวน์โหลดรูปหน้าปก</a>
+                        <a id="coverVideoDownloadLink" class="driveLink secondary coverDownloadLink" href="#" download="cover.mp4" hidden>ดาวน์โหลด MP4 ดาวกระพริบ</a>
                         <p class="hint" id="coverEngineHint"></p>
                         <p class="result" id="coverResult"></p>
                       </div>
                       <details class="coverHelpDetails">
                         <summary>คำแนะนำ</summary>
                         <ul class="coverHelpList">
-                          <li>ใส่ชื่อเรื่องตรงกลางวงกลมทองบนเทมเพลตถาวร</li>
+                          <li>กดสร้างแล้วจะได้ทั้งรูปนิ่งและคลิป MP4 ดาวใหญ่ 4 แฉกกระพริบจำนวนน้อย 2 วินาที ไม่รกภาพ</li>
+                          <li>ขั้นตอนที่ 6 จะแปะคลิปหน้าปกนี้ไว้หน้าคลิปหลักให้อัตโนมัติ</li>
                           <li>ปรับฟอนต์ ขนาด และระยะห่างบรรทัดจากแผงด้านซ้าย</li>
                           <li>เลื่อนตำแหน่งด้วย D-pad หรือตั้งค่าตัวเลขใน “ตั้งค่าขั้นสูง”</li>
                           <li>ค่าเริ่มต้นดึงจากชื่อเรื่องขั้นตอนที่ 4 ได้ด้วยปุ่มด้านซ้าย</li>
@@ -608,10 +611,10 @@
                 <span class="stepNumber">6</span>
                 <div>
                   <p class="stepKicker">Cover intro</p>
-                  <h2>แปะรูปนำหน้าคลิป (2.5 วินาที)</h2>
+                  <h2>แปะหน้าปกนำหน้าคลิป (2 วินาที)</h2>
                 </div>
               </div>
-              <p class="burnHint introSubtitle">ใส่รูปนิ่ง ~2.5 วินาทีก่อนคลิป แล้วส่งออกเป็น MP4 (เสียงมาจากคลิปวิดีโอเท่านั้น) — ถ้าเพิ่งสร้างหน้าปกในขั้นตอนที่ 5 ระบบจะแนะนำรูปนั้นให้อัตโนมัติ</p>
+              <p class="burnHint introSubtitle">ใส่หน้าปกพร้อมดาวกระพริบ ~2 วินาทีก่อนคลิป แล้วส่งออกเป็น MP4 (เสียงมาจากคลิปวิดีโอเท่านั้น) — ถ้าเพิ่งสร้างหน้าปกในขั้นตอนที่ 5 ระบบจะแนะนำรูปนั้นให้อัตโนมัติ</p>
 
               <div class="introEditor">
                 <div class="introEditorLayout">
@@ -671,8 +674,8 @@
                       <h3 class="introEditorCardHeading">การตั้งค่า</h3>
                       <dl class="step6-settingsList">
                         <div class="step6-settingsRow">
-                          <dt>รูปนำหน้า</dt>
-                          <dd>2.5 วินาที</dd>
+                          <dt>หน้าปกนำหน้า</dt>
+                          <dd>2 วิ + ดาวกระพริบ</dd>
                         </div>
                         <div class="step6-settingsRow">
                           <dt>ผลลัพธ์</dt>
@@ -689,7 +692,7 @@
                       </div>
                       <div class="step6-timeline" aria-hidden="true">
                         <div class="step6-timelineSeg step6-timelineSeg--intro">
-                          <span class="step6-timelineLabel">รูปนำหน้า 2.5 วิ</span>
+                          <span class="step6-timelineLabel">หน้าปกดาวกระพริบ 2 วิ</span>
                         </div>
                         <div class="step6-timelineSeg step6-timelineSeg--main">
                           <span class="step6-timelineLabel">วิดีโอหลัก</span>

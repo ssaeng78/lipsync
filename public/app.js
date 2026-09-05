@@ -140,10 +140,12 @@ const pullCoverTitleButton = document.querySelector("#pullCoverTitleButton");
 const generateCoverButton = document.querySelector("#generateCoverButton");
 const coverPreviewWrap = document.querySelector("#coverPreviewWrap");
 const coverPreview = document.querySelector("#coverPreview");
+const coverPreviewVideo = document.querySelector("#coverPreviewVideo");
 const coverLiveStage = document.querySelector("#coverLiveStage");
 const coverLiveStageImage = document.querySelector("#coverLiveStageImage");
 const coverLiveStageBadge = document.querySelector("#coverLiveStageBadge");
 const coverDownloadLink = document.querySelector("#coverDownloadLink");
+const coverVideoDownloadLink = document.querySelector("#coverVideoDownloadLink");
 const coverEngineHint = document.querySelector("#coverEngineHint");
 const coverResult = document.querySelector("#coverResult");
 
@@ -2128,6 +2130,39 @@ const COVER_OFFSET_MIN = -200;
 const COVER_OFFSET_MAX = 200;
 const COVER_OFFSET_STEP = 2;
 
+function clearCoverPreviewVideo() {
+  if (!coverPreviewVideo) return;
+  coverPreviewVideo.pause();
+  if (coverPreviewVideo._objectUrl) {
+    URL.revokeObjectURL(coverPreviewVideo._objectUrl);
+    coverPreviewVideo._objectUrl = "";
+  }
+  coverPreviewVideo.removeAttribute("src");
+  coverPreviewVideo.hidden = true;
+  coverPreviewVideo.load();
+  coverPreviewWrap?.classList.remove("has-video");
+  if (coverVideoDownloadLink) {
+    coverVideoDownloadLink.hidden = true;
+    coverVideoDownloadLink.removeAttribute("href");
+  }
+}
+
+function showCoverPreviewVideo(blob, filename) {
+  if (!coverPreviewVideo || !blob) return;
+  if (coverPreviewVideo._objectUrl) URL.revokeObjectURL(coverPreviewVideo._objectUrl);
+  const objectUrl = URL.createObjectURL(blob);
+  coverPreviewVideo._objectUrl = objectUrl;
+  coverPreviewVideo.src = objectUrl;
+  coverPreviewVideo.hidden = false;
+  coverPreviewWrap?.classList.add("has-video");
+  coverPreviewVideo.play().catch(() => {});
+  if (coverVideoDownloadLink) {
+    coverVideoDownloadLink.href = objectUrl;
+    coverVideoDownloadLink.download = filename || "cover-sparkle.mp4";
+    coverVideoDownloadLink.hidden = false;
+  }
+}
+
 function setCoverPreviewStatus(state, label) {
   if (!coverPreviewStatus) return;
   coverPreviewStatus.dataset.state = state || "idle";
@@ -2170,6 +2205,7 @@ function syncCoverLiveStage({ keepResult = true } = {}) {
     coverPreview.hidden = true;
     coverPreview.removeAttribute("src");
     coverPreviewWrap?.classList.remove("has-result");
+    clearCoverPreviewVideo();
     if (coverPreviewEmpty) coverPreviewEmpty.hidden = false;
     if (coverPreviewStatus?.dataset.state !== "loading") {
       setCoverPreviewStatus("idle", template.label);
@@ -2365,6 +2401,7 @@ generateCoverButton?.addEventListener("click", async () => {
   coverPreviewWrap?.classList.add("is-generating");
   coverPreviewWrap?.classList.remove("has-result");
   if (coverPreview) coverPreview.hidden = true;
+  clearCoverPreviewVideo();
   if (coverPreviewEmpty) coverPreviewEmpty.hidden = false;
   try {
     const baseUrl = apiBaseUrl();
@@ -2429,8 +2466,21 @@ generateCoverButton?.addEventListener("click", async () => {
 
     suggestCoverForStep6(blob, filename);
 
-    setCoverPreviewStatus("success", "สร้างสำเร็จ");
-    coverResult.textContent = "สร้างรูปหน้าปกสำเร็จแล้ว — ดูตัวอย่างด้านบน หรือไปขั้นตอนที่ 6 (ระบบใส่รูปนำหน้าให้อัตโนมัติแล้ว)";
+    if (data.videoBase64) {
+      const videoBinary = atob(data.videoBase64);
+      const videoBytes = new Uint8Array(videoBinary.length);
+      for (let i = 0; i < videoBinary.length; i += 1) videoBytes[i] = videoBinary.charCodeAt(i);
+      const videoBlob = new Blob([videoBytes], { type: data.videoMimeType || "video/mp4" });
+      const videoName = data.videoFilename || filename.replace(/\.png$/i, "") + "-sparkle.mp4";
+      showCoverPreviewVideo(videoBlob, videoName);
+    }
+
+    setCoverPreviewStatus("success", data.videoBase64 ? "คลิปดาวกระพริบพร้อมแล้ว" : "สร้างสำเร็จ");
+    coverResult.textContent = data.videoBase64
+      ? "สร้างหน้าปกเป็นคลิป MP4 ดาวกระพริบแล้ว — ดูตัวอย่างด้านบน หรือไปขั้นตอนที่ 6 เพื่อต่อหน้าคลิปหลัก"
+      : data.sparkleError
+        ? `สร้างรูปหน้าปกแล้ว แต่ยังทำคลิปดาวกระพริบไม่ได้: ${data.sparkleError}`
+        : "สร้างรูปหน้าปกสำเร็จแล้ว — ดูตัวอย่างด้านบน หรือไปขั้นตอนที่ 6 (ระบบใส่รูปนำหน้าให้อัตโนมัติแล้ว)";
   } catch (error) {
     setCoverPreviewStatus("error", "สร้างไม่สำเร็จ");
     coverResult.textContent = error.message;
